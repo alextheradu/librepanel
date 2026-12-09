@@ -1,0 +1,179 @@
+"use client";
+
+import { Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { envVarName, type EndpointForm, type TokenRates } from "@/lib/config-schema";
+import { Button, Field, Input, Modal } from "./ui";
+
+type RateRow = { model: string; prompt: string; completion: string; context: string };
+
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * Form for one `endpoints.custom` entry. The API key is entered as the NAME of
+ * an environment variable and written as `${NAME}`, so the secret itself never
+ * lands in librechat.yaml.
+ */
+export function EndpointDialog({
+  initial,
+  existingNames,
+  onClose,
+  onSubmit,
+}: {
+  /** null creates a new endpoint. */
+  initial: EndpointForm | null;
+  existingNames: string[];
+  onClose: () => void;
+  onSubmit: (endpoint: EndpointForm) => void;
+}) {
+  const initialEnv = initial ? envVarName(initial.apiKey) : null;
+  const literalKey = Boolean(initial && initial.apiKey && !initialEnv && initial.apiKey !== "user_provided");
+
+  const [name, setName] = useState(initial?.name ?? "");
+  const [baseURL, setBaseURL] = useState(initial?.baseURL ?? "");
+  const [userProvided, setUserProvided] = useState(initial?.apiKey === "user_provided");
+  const [keyEnv, setKeyEnv] = useState(initialEnv ?? "");
+  const [models, setModels] = useState((initial?.models ?? []).join("\n"));
+  const [fetchModels, setFetchModels] = useState(initial?.fetch ?? true);
+  const [rates, setRates] = useState<RateRow[]>(
+    Object.entries(initial?.tokenConfig ?? {}).map(([model, r]) => ({
+      model,
+      prompt: String(r.prompt),
+      completion: String(r.completion),
+      context: String(r.context),
+    })),
+  );
+
+  const modelList = models.split(/[\n,]/).map((m) => m.trim()).filter(Boolean);
+  const errors: string[] = [];
+  if (!name.trim()) errors.push("Name is required.");
+  else if (existingNames.some((n) => n.toLowerCase() === name.trim().toLowerCase())) errors.push("Another endpoint already uses this name.");
+  if (!/^https?:\/\/\S+$/i.test(baseURL.trim()) && !envVarName(baseURL.trim())) errors.push("Base URL must start with http:// or https://.");
+  if (!userProvided && !literalKey && !ENV_NAME.test(keyEnv.trim())) errors.push("Enter the name of the env var holding the API key, like OPENROUTER_KEY.");
+  if (!userProvided && literalKey && keyEnv.trim() && !ENV_NAME.test(keyEnv.trim())) errors.push("The env var name may only contain letters, digits and underscores.");
+  if (!modelList.length) errors.push("List at least one model (LibreChat requires a default list even when fetching).");
+  const badRate = rates.find(
+    (r) => !r.model.trim() || [r.prompt, r.completion, r.context].some((v) => v.trim() === "" || !Number.isFinite(Number(v)) || Number(v) < 0),
+  );
+  if (badRate) errors.push("Every token config row needs a model and three non-negative numbers.");
+
+  const submit = () => {
+    const tokenConfig: Record<string, TokenRates> = {};
+    for (const r of rates) {
+      tokenConfig[r.model.trim()] = { prompt: Number(r.prompt), completion: Number(r.completion), context: Number(r.context) };
+    }
+    onSubmit({
+      name: name.trim(),
+      baseURL: baseURL.trim(),
+      apiKey: userProvided ? "user_provided" : keyEnv.trim() ? `\${${keyEnv.trim()}}` : (initial?.apiKey ?? ""),
+      models: modelList,
+      fetch: fetchModels,
+      tokenConfig,
+    });
+  };
+
+  const setRate = (i: number, patch: Partial<RateRow>) => setRates((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={initial ? `Edit endpoint: ${initial.name}` : "New custom endpoint"}
+      size="lg"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={errors.length > 0} onClick={submit}>
+            Apply to editor
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Name" hint="Shown in LibreChat's endpoint menu.">
+            {(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} placeholder="OpenRouter" />}
+          </Field>
+          <Field label="Base URL">
+            {(id) => <Input id={id} value={baseURL} onChange={(e) => setBaseURL(e.target.value)} placeholder="https://openrouter.ai/api/v1" spellCheck={false} />}
+          </Field>
+        </div>
+
+        <div className="space-y-2">
+          <Field
+            label="API key environment variable"
+            hint={
+              userProvided
+                ? "Each user enters their own key in LibreChat."
+                : keyEnv.trim()
+                  ? <>Written as <code className="font-mono">{`\${${keyEnv.trim()}}`}</code>. The variable must exist on the librechat service.</>
+                  : literalKey
+                    ? "The file currently holds a literal key. It is kept unless you enter a variable name here."
+                    : "The variable must be set on the librechat service in Dokploy."
+            }
+          >
+            {(id) => (
+              <Input id={id} value={keyEnv} onChange={(e) => setKeyEnv(e.target.value)} placeholder="OPENROUTER_KEY" disabled={userProvided} spellCheck={false} className="font-mono" />
+            )}
+          </Field>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={userProvided} onChange={(e) => setUserProvided(e.target.checked)} />
+            Users provide their own key
+          </label>
+        </div>
+
+        <Field label="Models" hint="One per line. These are the defaults shown when fetching is off or fails.">
+          {(id) => (
+            <textarea
+              id={id}
+              value={models}
+              onChange={(e) => setModels(e.target.value)}
+              rows={4}
+              spellCheck={false}
+              placeholder={"moonshotai/kimi-k3\nzai/glm-5.3"}
+              className="w-full rounded-md border border-border bg-surface px-2.5 py-2 font-mono text-sm placeholder:text-muted"
+            />
+          )}
+        </Field>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={fetchModels} onChange={(e) => setFetchModels(e.target.checked)} />
+          Fetch the model list from the provider (<code className="font-mono">models.fetch</code>)
+        </label>
+
+        <fieldset className="space-y-2">
+          <legend className="text-xs font-medium text-muted">Token config (optional)</legend>
+          <p className="text-xs text-muted">
+            Per-model pricing in USD per 1M tokens and the context window in tokens. Needed for balances to charge correctly on models LibreChat does not know.
+          </p>
+          {rates.length > 0 && (
+            <div className="grid grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_auto] gap-2 text-xs text-muted">
+              <span>Model</span><span>Prompt $/1M</span><span>Completion $/1M</span><span>Context</span><span />
+            </div>
+          )}
+          {rates.map((r, i) => (
+            <div key={i} className="grid grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_auto] gap-2">
+              <Input aria-label="Model" value={r.model} onChange={(e) => setRate(i, { model: e.target.value })} className="font-mono" spellCheck={false} />
+              <Input aria-label="Prompt rate" inputMode="decimal" value={r.prompt} onChange={(e) => setRate(i, { prompt: e.target.value })} />
+              <Input aria-label="Completion rate" inputMode="decimal" value={r.completion} onChange={(e) => setRate(i, { completion: e.target.value })} />
+              <Input aria-label="Context window" inputMode="numeric" value={r.context} onChange={(e) => setRate(i, { context: e.target.value })} />
+              <button type="button" aria-label="Remove row" onClick={() => setRates((rows) => rows.filter((_, j) => j !== i))} className="rounded p-2 text-muted hover:bg-surface-2 hover:text-danger">
+                <Trash2 className="size-4" />
+              </button>
+            </div>
+          ))}
+          <Button size="sm" onClick={() => setRates((rows) => [...rows, { model: modelList[rows.length] ?? "", prompt: "", completion: "", context: "" }])}>
+            <Plus className="size-3.5" aria-hidden /> Add model pricing
+          </Button>
+        </fieldset>
+
+        {errors.length > 0 && (
+          <ul className="list-disc space-y-0.5 pl-5 text-xs text-danger">
+            {errors.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Modal>
+  );
+}

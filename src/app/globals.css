@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+/*
+ * Colors are referenced by role everywhere, so light and dark swap in one place.
+ * Both modes are chosen deliberately rather than inverted; the chart series
+ * color is validated against each mode's surface.
+ */
+:root {
+  color-scheme: light;
+  --bg: #f5f5f6;
+  --surface: #ffffff;
+  --surface-2: #f0f0f2;
+  --border: #dfdfe3;
+  --text: #191919;
+  --muted: #666666;
+  --accent: #1b64be;
+  --accent-fg: #ffffff;
+  --danger: #c22f2c;
+  --warn: #8f5200;
+  --ok: #0b7a2a;
+  --series-1: #257de0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #101010;
+    --surface: #191919;
+    --surface-2: #232323;
+    --border: #303030;
+    --text: #efefef;
+    --muted: #9c9c9c;
+    --accent: #338ced;
+    --accent-fg: #0a0f16;
+    --danger: #eb6263;
+    --warn: #dba13a;
+    --ok: #3fbf62;
+    --series-1: #338ced;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-danger: var(--danger);
+  --color-warn: var(--warn);
+  --color-ok: var(--ok);
+  --color-series-1: var(--series-1);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Tailwind's reset zeroes margins, which un-centers native dialogs. */
+dialog {
+  margin: auto;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

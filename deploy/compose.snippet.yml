@@ -1,0 +1,69 @@
+# LibrePanel service for the LibreChat compose stack on Dokploy.
+#
+# Replace the existing `admin-panel` service (the official LibreChat panel) with
+# this one. It must live in the same compose file as `mongodb`: MongoDB runs
+# with --noauth and is only reachable on the compose network. Do not publish
+# MongoDB's port.
+
+services:
+  admin-panel:
+    # Option A: let Docker build straight from the Git repository.
+    build:
+      context: https://github.com/alextheradu/librepanel.git#main
+    # Option B: use an image you pushed to a registry instead of `build`.
+    # image: ghcr.io/alextheradu/librepanel:latest
+    restart: unless-stopped
+    depends_on:
+      - mongodb
+    # The image runs as the unprivileged `node` user by default. Files that
+    # Dokploy writes to ../files are owned by root on the host, so the panel
+    # needs root inside the container to edit librechat.yaml. Alternative:
+    # `chown 1000:1000` the file and the backups folder on the host and delete
+    # this line.
+    user: "0:0"
+    # No `ports:`. Traefik reaches the container on the Docker network; add the
+    # domain in Dokploy (Domains tab -> service `admin-panel`, port 3000).
+    expose:
+      - "3000"
+    environment:
+      - MONGO_URI=mongodb://mongodb:27017/LibreChat
+      - PANEL_SESSION_SECRET=${PANEL_SESSION_SECRET}
+      - LIBRECHAT_YAML_PATH=/config/librechat.yaml
+      - LIBRECHAT_URL=https://chat.example.com
+      - DOKPLOY_URL=${DOKPLOY_URL}
+      - DOKPLOY_API_KEY=${DOKPLOY_API_KEY}
+      - DOKPLOY_COMPOSE_ID=${DOKPLOY_COMPOSE_ID}
+      - AI_GATEWAY_API_KEY=${AI_GATEWAY_API_KEY}
+      - AI_MODEL=${AI_MODEL:-moonshotai/kimi-k3}
+    volumes:
+      # The same file the librechat service mounts, read-write.
+      - ../files/librechat.yaml:/config/librechat.yaml
+      # One timestamped copy is written here on every save (last 50 are kept).
+      - ../files/librepanel-backups:/config/backups
+
+  # ---------------------------------------------------------------------------
+  # Additions to your EXISTING librechat service. Merge these lines into its
+  # `environment:` list; do not paste this block as a second service.
+  #
+  # Dokploy stores the values in the compose Environment tab (the panel's
+  # "Sign-in settings" page edits them there). They only reach the container if
+  # the compose file passes each one through, like this:
+  # ---------------------------------------------------------------------------
+  # librechat:
+  #   environment:
+  #     - ALLOW_EMAIL_LOGIN=${ALLOW_EMAIL_LOGIN:-true}
+  #     - ALLOW_REGISTRATION=${ALLOW_REGISTRATION:-false}
+  #     - ALLOW_SOCIAL_LOGIN=${ALLOW_SOCIAL_LOGIN:-false}
+  #     - ALLOW_SOCIAL_REGISTRATION=${ALLOW_SOCIAL_REGISTRATION:-false}
+  #     - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
+  #     - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+  #     - GOOGLE_CALLBACK_URL=${GOOGLE_CALLBACK_URL:-/oauth/google/callback}
+  #     - GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID}
+  #     - GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET}
+  #     - GITHUB_CALLBACK_URL=${GITHUB_CALLBACK_URL:-/oauth/github/callback}
+  #     - DISCORD_CLIENT_ID=${DISCORD_CLIENT_ID}
+  #     - DISCORD_CLIENT_SECRET=${DISCORD_CLIENT_SECRET}
+  #     - DISCORD_CALLBACK_URL=${DISCORD_CALLBACK_URL:-/oauth/discord/callback}
+  #     # Needed for bans set from the panel to be enforced:
+  #     - BAN_VIOLATIONS=${BAN_VIOLATIONS:-true}
+  #     - BAN_DURATION=${BAN_DURATION:-7200000}
