@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatEnvValue, parseEnv, updateEnv } from "./envfile";
+import { formatEnvValue, listEnvEntries, parseEnv, updateEnv } from "./envfile";
 import { creditsToUsd, formatUsd, usdToCredits } from "./money";
 import { rateLimit } from "./rate-limit";
 import { applyEdits, redactSecrets, restoreSecrets } from "./redact";
@@ -75,6 +75,15 @@ describe("env file", () => {
     expect(updateEnv("A=1\n", { A: "1" })).toBe("A=1\n");
   });
 
+  it("lists each variable once, with the winning value and a duplicate flag", () => {
+    expect(listEnvEntries("# c\nA=1\nB='x y'\nA=2\nexport C=\n")).toEqual([
+      { key: "A", value: "2", duplicate: true },
+      { key: "B", value: "x y", duplicate: false },
+      { key: "C", value: "", duplicate: false },
+    ]);
+    expect(listEnvEntries("")).toEqual([]);
+  });
+
   it("quotes values compose would otherwise interpolate or split", () => {
     expect(formatEnvValue("/oauth/google/callback")).toBe("/oauth/google/callback");
     expect(formatEnvValue("pa$$word")).toBe("'pa$$word'");
@@ -138,5 +147,42 @@ describe("rate limit", () => {
     expect(blocked.allowed).toBe(false);
     expect(blocked.retryAfterSeconds).toBe(1);
     expect(rateLimit(key, 2, 1000, 1001).allowed).toBe(true);
+  });
+});
+
+describe("redactSecrets beyond plain key: value lines", () => {
+  const yaml = [
+    "mcpServers:",
+    "  search:",
+    "    url: https://mcp.example/sse?token=tok_live_12345&region=eu",
+    '    headers: { Authorization: "Bearer abcdef123456", X-Plain: "ok" }',
+    '    args: ["--api-key", "sk-abcdefghijklmnop1234", "--port", "8080"]',
+    "  db:",
+    "    url: postgres://svc:hunter2pass@db.internal:5432/app",
+    "    apiKey: ${SEARCH_KEY}",
+    "",
+  ].join("\n");
+
+  it("hides secrets in flow maps, arguments, bearer values and URLs", () => {
+    const { text } = redactSecrets(yaml);
+    for (const secret of ["tok_live_12345", "abcdef123456", "sk-abcdefghijklmnop1234", "hunter2pass"]) {
+      expect(text, secret).not.toContain(secret);
+    }
+    // Everything that is not a secret stays readable for the model.
+    for (const kept of ["region=eu", 'X-Plain: "ok"', '"--port", "8080"', "db.internal:5432/app", "${SEARCH_KEY}", "svc:"]) {
+      expect(text, kept).toContain(kept);
+    }
+  });
+
+  it("round-trips: restoring the placeholders gives back the exact file", () => {
+    const { text, secrets } = redactSecrets(yaml);
+    expect(restoreSecrets(text, secrets)).toBe(yaml);
+  });
+
+  it("lets the model edit around inline secrets without seeing them", () => {
+    const { text } = redactSecrets(yaml);
+    const line = text.split("\n").find((l) => l.includes("headers:"))!;
+    const next = applyEdits(yaml, [{ oldText: line, newText: line.replace('X-Plain: "ok"', 'X-Plain: "changed"') }]);
+    expect(next).toContain('Authorization: "Bearer abcdef123456", X-Plain: "changed"');
   });
 });

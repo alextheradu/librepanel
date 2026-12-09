@@ -19,12 +19,14 @@ export function EndpointDialog({
   existingNames,
   onClose,
   onSubmit,
+  submitLabel = "Apply to editor",
 }: {
   /** null creates a new endpoint. */
   initial: EndpointForm | null;
   existingNames: string[];
   onClose: () => void;
   onSubmit: (endpoint: EndpointForm) => void;
+  submitLabel?: string;
 }) {
   const initialEnv = initial ? envVarName(initial.apiKey) : null;
   const literalKey = Boolean(initial && initial.apiKey && !initialEnv && initial.apiKey !== "user_provided");
@@ -84,7 +86,7 @@ export function EndpointDialog({
         <>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" disabled={errors.length > 0} onClick={submit}>
-            Apply to editor
+            {submitLabel}
           </Button>
         </>
       }

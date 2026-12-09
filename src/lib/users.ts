@@ -83,9 +83,11 @@ async function bansFor(ids: string[]): Promise<Map<string, BanInfo>> {
   return result;
 }
 
-export async function banUser(id: string, durationMs: number | null, actingAdminId: string) {
+export async function banUser(rawId: string, durationMs: number | null, actingAdminId: string) {
+  const oid = toObjectId(rawId);
+  // Canonical lowercase hex: the ban key and the self check both compare strings.
+  const id = oid.toHexString();
   if (id === actingAdminId) throw new HttpError(400, "You cannot ban yourself");
-  const oid = toObjectId(id);
   const user = await (await collection("users")).findOne({ _id: oid }, { projection: { email: 1 } });
   if (!user) throw new HttpError(404, "User not found");
   if (durationMs !== null && (!Number.isFinite(durationMs) || durationMs <= 0)) {
@@ -115,8 +117,8 @@ export async function banUser(id: string, durationMs: number | null, actingAdmin
   return { email: String(user.email), expiresAt: expires ?? null, sessionsDeleted: sessions.deletedCount };
 }
 
-export async function unbanUser(id: string) {
-  toObjectId(id);
+export async function unbanUser(rawId: string) {
+  const id = toObjectId(rawId).toHexString();
   const logs = await collection("logs");
   const result = await logs.deleteMany({ key: { $in: banCacheKeys(id) } });
   return { removed: result.deletedCount };
@@ -292,9 +294,10 @@ async function assertNotLastAdmin(oid: ObjectId) {
   if (otherAdmins === 0) throw new HttpError(400, "This is the only admin account");
 }
 
-export async function setRole(id: string, role: Role, actingAdminId: string) {
+export async function setRole(rawId: string, role: Role, actingAdminId: string) {
   if (role !== "ADMIN" && role !== "USER") throw new HttpError(400, "Role must be ADMIN or USER");
-  const oid = toObjectId(id);
+  const oid = toObjectId(rawId);
+  const id = oid.toHexString();
   if (role === "USER") {
     if (id === actingAdminId) throw new HttpError(400, "You cannot remove your own admin role");
     await assertNotLastAdmin(oid);
@@ -318,12 +321,13 @@ export async function setRole(id: string, role: Role, actingAdminId: string) {
  * collections, ObjectId in others), so every filter matches both forms.
  */
 export async function deleteUser(
-  id: string,
+  rawId: string,
   opts: { deleteTransactions: boolean },
   actingAdminId: string,
 ) {
+  const oid = toObjectId(rawId);
+  const id = oid.toHexString();
   if (id === actingAdminId) throw new HttpError(400, "You cannot delete your own account");
-  const oid = toObjectId(id);
   const users = await collection("users");
   const user = await users.findOne({ _id: oid }, { projection: { email: 1, role: 1 } });
   if (!user) throw new HttpError(404, "User not found");
@@ -377,4 +381,157 @@ export async function deleteUser(
     deleted,
     transactionsKept: !opts.deleteTransactions,
   };
+}
+
+/* --------------------------- profile & access --------------------------- */
+
+export type ProfileInput = { name?: string; username?: string; email?: string; emailVerified?: boolean };
+
+/** Edits the fields an admin may change by hand. Email and username stay unique. */
+export async function updateProfile(id: string, input: ProfileInput) {
+  const oid = toObjectId(id);
+  const users = await collection("users");
+  const current = await users.findOne({ _id: oid }, { projection: SAFE_PROJECTION });
+  if (!current) throw new HttpError(404, "User not found");
+
+  const set: Document = {};
+  if (input.name !== undefined) {
+    const name = input.name.trim();
+    if (!name) throw new HttpError(400, "Name cannot be empty");
+    if (name !== current.name) set.name = name;
+  }
+  if (input.username !== undefined) {
+    const username = input.username.trim().toLowerCase();
+    if (username !== String(current.username ?? "")) {
+      if (username && (await users.findOne({ username, _id: { $ne: oid } }, { projection: { _id: 1 } }))) {
+        throw new HttpError(409, "Username is taken");
+      }
+      set.username = username;
+    }
+  }
+  if (input.email !== undefined) {
+    const email = input.email.trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) throw new HttpError(400, "Invalid email address");
+    if (email !== current.email) {
+      if (await users.findOne({ email, _id: { $ne: oid } }, { projection: { _id: 1 } })) {
+        throw new HttpError(409, "A user with this email already exists");
+      }
+      set.email = email;
+    }
+  }
+  if (input.emailVerified !== undefined && input.emailVerified !== Boolean(current.emailVerified)) {
+    set.emailVerified = input.emailVerified;
+  }
+
+  const changed = Object.keys(set);
+  if (changed.length) await users.updateOne({ _id: oid }, { $set: { ...set, updatedAt: new Date() } });
+  return { user: await getUser(id), changed };
+}
+
+export type SessionInfo = { id: string; createdAt: string | null; expiresAt: string | null };
+
+/** Refresh-token sessions. The token hashes themselves are never returned. */
+export async function listSessions(id: string): Promise<SessionInfo[]> {
+  const oid = toObjectId(id);
+  const docs = await (await collection("sessions"))
+    .find({ user: oid }, { projection: { expiration: 1 } })
+    .sort({ _id: -1 })
+    .limit(100)
+    .toArray();
+  return docs.map((d) => ({
+    id: String(d._id),
+    createdAt: typeof (d._id as ObjectId).getTimestamp === "function" ? (d._id as ObjectId).getTimestamp().toISOString() : null,
+    expiresAt: d.expiration instanceof Date ? d.expiration.toISOString() : null,
+  }));
+}
+
+/**
+ * Deletes every refresh-token session. The short-lived access token the browser
+ * already holds keeps working until it expires (15 minutes by default).
+ */
+export async function revokeSessions(id: string) {
+  const oid = toObjectId(id);
+  const user = await (await collection("users")).findOne({ _id: oid }, { projection: { email: 1 } });
+  if (!user) throw new HttpError(404, "User not found");
+  const result = await (await collection("sessions")).deleteMany({ user: oid });
+  return { email: String(user.email), sessionsDeleted: result.deletedCount };
+}
+
+/** Same field resets as LibreChat's own "disable 2FA", for a user who lost their device. */
+export async function resetTwoFactor(id: string) {
+  const oid = toObjectId(id);
+  const result = await (await collection("users")).findOneAndUpdate(
+    { _id: oid },
+    {
+      $set: {
+        twoFactorEnabled: false,
+        totpSecret: null,
+        backupCodes: [],
+        pendingTotpSecret: null,
+        pendingBackupCodes: [],
+        updatedAt: new Date(),
+      },
+    },
+    { projection: { email: 1 }, returnDocument: "before", includeResultMetadata: false },
+  );
+  if (!result) throw new HttpError(404, "User not found");
+  return { email: String(result.email) };
+}
+
+/* ------------------------------ ban list -------------------------------- */
+
+export type BanEntry = {
+  /** What LibreChat banned: a user id, or an IP address for anonymous abuse. */
+  key: string;
+  kind: "user" | "ip";
+  userId: string | null;
+  email: string | null;
+  name: string | null;
+  expiresAt: number | null;
+  /** "librepanel" for bans set here; LibreChat's violation type otherwise. */
+  source: string | null;
+};
+
+export async function listBans(): Promise<BanEntry[]> {
+  const logs = await collection("logs");
+  const docs = await logs.find({ key: { $regex: "^BANS:" } }).limit(500).toArray();
+  const now = Date.now();
+  const entries: BanEntry[] = [];
+  for (const doc of docs) {
+    const info = parseBan(doc, now);
+    if (!info) continue;
+    const key = String(doc.key).slice("BANS:".length);
+    let source: string | null = null;
+    try {
+      const wrapped = typeof doc.value === "string" ? JSON.parse(doc.value) : doc.value;
+      source = wrapped?.value?.source ?? wrapped?.value?.type ?? null;
+    } catch {
+      source = null;
+    }
+    const isUser = /^[0-9a-f]{24}$/i.test(key);
+    entries.push({ key, kind: isUser ? "user" : "ip", userId: isUser ? key : null, email: null, name: null, expiresAt: info.expiresAt, source });
+  }
+  const ids = entries.filter((e) => e.userId).map((e) => toObjectId(e.userId!.toLowerCase()));
+  if (ids.length) {
+    const users = await (await collection("users"))
+      .find({ _id: { $in: ids } }, { projection: { email: 1, name: 1 } })
+      .toArray();
+    const byId = new Map(users.map((u) => [String(u._id), u]));
+    for (const e of entries) {
+      const u = e.userId ? byId.get(e.userId.toLowerCase()) : undefined;
+      if (u) {
+        e.email = String(u.email ?? "");
+        e.name = String(u.name ?? "");
+      }
+    }
+  }
+  return entries.sort((a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity));
+}
+
+/** Lifts a ban by its raw key, which also covers IP bans that have no user. */
+export async function removeBan(key: string) {
+  if (!key || key.length > 100 || /[\s$]/.test(key)) throw new HttpError(400, "Invalid ban key");
+  const logs = await collection("logs");
+  const result = await logs.deleteMany({ key: { $in: banCacheKeys(key) } });
+  return { removed: result.deletedCount };
 }

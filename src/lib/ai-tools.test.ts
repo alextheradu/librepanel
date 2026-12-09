@@ -19,12 +19,21 @@ const mocks = vi.hoisted(() => ({
   deleteUser: vi.fn(),
   deployCompose: vi.fn(),
   listUsers: vi.fn(),
+  adjustBalance: vi.fn(),
+  resetPassword: vi.fn(),
+  getConversation: vi.fn(),
+  findDocuments: vi.fn(),
+  readServiceLog: vi.fn(),
+  readDeploymentLog: vi.fn(),
+  serviceAction: vi.fn(),
 }));
 
 vi.mock("./api", () => ({ audit: vi.fn() }));
 vi.mock("./balances", () => ({
   getBalance: vi.fn(async () => ({ exists: true, tokenCredits: 1_000_000, autoRefillEnabled: false })),
   setBalance: mocks.setBalance,
+  adjustBalance: mocks.adjustBalance,
+  listTransactions: vi.fn(async () => ({ transactions: [], total: 0 })),
 }));
 vi.mock("./users", () => ({
   findUserByEmail: vi.fn(async (email: string) => (email === bob.email ? bob : null)),
@@ -33,12 +42,42 @@ vi.mock("./users", () => ({
   deleteUser: mocks.deleteUser,
   banUser: vi.fn(),
   unbanUser: vi.fn(),
+  listBans: vi.fn(async () => []),
+  listSessions: vi.fn(async () => []),
+  resetPassword: mocks.resetPassword,
+  resetTwoFactor: vi.fn(),
+  revokeSessions: vi.fn(),
+  setRole: vi.fn(),
+  updateProfile: vi.fn(),
 }));
+vi.mock("./chats", () => ({
+  getConversation: mocks.getConversation,
+  listConversations: vi.fn(),
+  deleteConversation: vi.fn(),
+  toTranscript: vi.fn(() => "user: a private message"),
+}));
+vi.mock("./dbbrowser", () => ({
+  findDocuments: mocks.findDocuments,
+  getDocument: vi.fn(),
+  listCollections: vi.fn(),
+  updateDocument: vi.fn(),
+  deleteDocument: vi.fn(),
+}));
+vi.mock("./stack", () => ({
+  listEnvVars: vi.fn(),
+  listServices: vi.fn(),
+  readDeploymentLog: mocks.readDeploymentLog,
+  readServiceLog: mocks.readServiceLog,
+  serviceAction: mocks.serviceAction,
+  setEnvVars: vi.fn(),
+}));
+vi.mock("./models-catalog", () => ({ fetchCatalog: vi.fn() }));
 vi.mock("./config-file", () => ({ getBalanceConfig: vi.fn(async () => ({ enabled: true })), readConfig: vi.fn(), saveConfig: vi.fn() }));
 vi.mock("./dokploy", () => ({ deployCompose: mocks.deployCompose, getCompose: vi.fn(), listDeployments: vi.fn() }));
 vi.mock("./usage", () => ({ getUsage: vi.fn() }));
 
-import { WRITE_TOOLS, assistantOptions } from "./ai-tools";
+import { GATED_READS, READ_LABELS } from "./ai-tool-meta";
+import { WRITE_TOOLS, assistantOptions, isPlainEnvValue } from "./ai-tools";
 
 const admin = { id: "507f1f77bcf86cd799439012", oid: new ObjectId("507f1f77bcf86cd799439012"), email: "admin@example.com", name: "Admin" };
 
@@ -129,9 +168,98 @@ describe("assistant approval policy", () => {
     const names = Object.keys(options.tools);
     expect(Object.keys(options.toolApproval).sort()).toEqual([...WRITE_TOOLS].sort());
     for (const name of WRITE_TOOLS) expect(names).toContain(name);
-    expect(names.filter((n) => !(WRITE_TOOLS as readonly string[]).includes(n)).sort()).toEqual(
-      ["getBalance", "getDeployStatus", "getUsage", "listUsers", "readConfig"].sort(),
+    // Everything that runs without asking: reads that return no message content, raw documents, logs or secrets.
+    const ungated = names.filter((n) => !(WRITE_TOOLS as readonly string[]).includes(n)).sort();
+    expect(ungated).toEqual(
+      [
+        "getBalance",
+        "getDeployStatus",
+        "getUsage",
+        "getUser",
+        "listBans",
+        "listCollections",
+        "listConversations",
+        "listEnvVars",
+        "listModels",
+        "listProviderModels",
+        "listServices",
+        "listUsers",
+        "readConfig",
+      ].sort(),
     );
+    // The chat UI has a label for each of them, and knows which gated tools are reads.
+    for (const name of ungated) expect(READ_LABELS[name], name).toBeTruthy();
+    for (const name of GATED_READS) expect(WRITE_TOOLS as readonly string[]).toContain(name);
+  });
+
+  it("asks before sending a private conversation, raw documents or logs to the model", async () => {
+    for (const [tool, input, mock] of [
+      ["readConversation", { conversationId: "c1" }, mocks.getConversation],
+      ["findDocuments", { collection: "users" }, mocks.findDocuments],
+      ["getServiceLog", { service: "librechat" }, mocks.readServiceLog],
+      ["getDeploymentLog", { deploymentId: "d1" }, mocks.readDeploymentLog],
+    ] as const) {
+      const turn = await firstTurn([{ tool, input }, { text: "ok" }]);
+      expect(turn.requests, tool).toHaveLength(1);
+      expect(mock, tool).not.toHaveBeenCalled();
+      await respond(turn, false);
+      expect(mock, tool).not.toHaveBeenCalled();
+    }
+  });
+
+  it("refuses to grant admin rights through a raw document edit, even when approved", async () => {
+    const dbbrowser = await import("./dbbrowser");
+    const turn = await firstTurn([
+      { tool: "updateDocument", input: { collection: "users", id: bob.id, set: { name: "x".repeat(500), role: "ADMIN" } } },
+      { text: "Could not." },
+    ]);
+    expect(turn.requests).toHaveLength(1);
+    await respond(turn, true);
+    expect(dbbrowser.getDocument).not.toHaveBeenCalled();
+    expect(dbbrowser.updateDocument).not.toHaveBeenCalled();
+  });
+
+  it("only lets plain settings through as environment values", () => {
+    expect(isPlainEnvValue("ALLOW_REGISTRATION", "false")).toBe(true);
+    expect(isPlainEnvValue("SOME_LIMIT", "42")).toBe(true);
+    expect(isPlainEnvValue("DOMAIN_SERVER", "https://chat.example.com")).toBe(true);
+    // Credentials stored under names that do not look secret.
+    expect(isPlainEnvValue("AZURE_STORAGE_CONNECTION_STRING", "DefaultEndpointsProtocol=https;AccountKey=abc")).toBe(false);
+    expect(isPlainEnvValue("SLACK_HOOK", "https://hooks.slack.test/services/T0/B0/xyz")).toBe(false);
+    expect(isPlainEnvValue("GITHUB_PAT", "ghp_0123456789abcdefghij0123")).toBe(false);
+  });
+
+  it("reads a conversation once the admin approves", async () => {
+    mocks.getConversation.mockResolvedValue({ conversation: { title: "t", userId: "u1", user: { email: "eve@example.com" } }, messages: [] });
+    const turn = await firstTurn([{ tool: "readConversation", input: { conversationId: "c1" } }, { text: "Summary." }]);
+    await respond(turn, true);
+    expect(mocks.getConversation).toHaveBeenCalledWith("c1");
+  });
+
+  it("adds to a balance in credits and restarts a service only after approval", async () => {
+    mocks.adjustBalance.mockResolvedValue({ previousCredits: 1_000_000, appliedCredits: 2_500_000, balance: { tokenCredits: 3_500_000 } });
+    const add = await firstTurn([{ tool: "adjustBalance", input: { email: bob.email, deltaUsd: 2.5 } }, { text: "Added." }]);
+    expect(mocks.adjustBalance).not.toHaveBeenCalled();
+    await respond(add, true);
+    expect(mocks.adjustBalance).toHaveBeenCalledWith(bob.id, 2_500_000);
+
+    process.env.DOKPLOY_URL = "http://dokploy.test";
+    process.env.DOKPLOY_API_KEY = "k";
+    process.env.DOKPLOY_COMPOSE_ID = "c";
+    mocks.serviceAction.mockResolvedValue({ service: "librechat", action: "restart", containers: 1, deferred: false });
+    const restart = await firstTurn([{ tool: "restartService", input: { service: "librechat" } }, { text: "Restarted." }]);
+    expect(mocks.serviceAction).not.toHaveBeenCalled();
+    await respond(restart, true);
+    expect(mocks.serviceAction).toHaveBeenCalledWith("librechat", "restart");
+  });
+
+  it("never sends a reset password back to the model", async () => {
+    mocks.resetPassword.mockResolvedValue({ sessionsDeleted: 2, passkeysDeleted: 0 });
+    const turn = await firstTurn([{ tool: "resetUserPassword", input: { email: bob.email } }, { text: "Reset." }]);
+    await respond(turn, true);
+    const password = mocks.resetPassword.mock.calls[0][1] as string;
+    expect(password.length).toBeGreaterThanOrEqual(16);
+    expect(turn.prompts.join("\n")).not.toContain(password);
   });
 
   it("runs read tools straight away", async () => {

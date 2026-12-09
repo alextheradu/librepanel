@@ -1,12 +1,28 @@
 "use client";
 
-import { Bot, ChartColumn, FileCode, KeyRound, LayoutDashboard, LogOut, Rocket, Users } from "lucide-react";
+import {
+  Bot,
+  Boxes,
+  ChartColumn,
+  Database,
+  FileCode,
+  KeyRound,
+  LayoutDashboard,
+  LogOut,
+  MessagesSquare,
+  Search,
+  Server,
+  SlidersHorizontal,
+  Users,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { createContext, useContext } from "react";
+import { Suspense, createContext, useContext, useState } from "react";
 import { api, useApi } from "@/lib/client";
 import { useLocalFlag } from "@/lib/hooks";
 import { Assistant } from "./assistant";
+import { CommandPalette } from "./command-palette";
+import { UserActionsProvider } from "./user-actions";
 
 export type Me = {
   id: string;
@@ -25,19 +41,67 @@ export function useMe() {
 const NAV = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
   { href: "/users", label: "Users", icon: Users },
+  { href: "/chats", label: "Chats", icon: MessagesSquare },
   { href: "/usage", label: "Usage", icon: ChartColumn },
-  { href: "/config", label: "Config", icon: FileCode },
+  { href: "/models", label: "Models", icon: Boxes },
+  { href: "/settings", label: "Settings", icon: SlidersHorizontal },
+  { href: "/config", label: "Config file", icon: FileCode },
   { href: "/auth", label: "Sign-in settings", icon: KeyRound },
-  { href: "/deploy", label: "Deploy", icon: Rocket },
+  { href: "/stack", label: "Stack", icon: Server },
+  { href: "/database", label: "Database", icon: Database },
 ];
 
 const ASSISTANT_KEY = "librepanel:assistant-open";
 
+/**
+ * The links of the main navigation. `pathname` is null while the shell of a
+ * dynamic route (e.g. /users/[id]) is prerendered, where the URL is not known yet.
+ */
+function NavLinks({ pathname, compact }: { pathname: string | null; compact: boolean }) {
+  return (
+    <>
+      {NAV.map(({ href, label, icon: Icon }) => {
+        const active = pathname !== null && (href === "/" ? pathname === "/" : pathname.startsWith(href));
+        return (
+          <Link
+            key={href}
+            href={href}
+            aria-current={active ? "page" : undefined}
+            className={
+              compact
+                ? `rounded-md px-2 py-1.5 text-sm whitespace-nowrap ${active ? "bg-surface-2 font-medium" : "text-muted"}`
+                : `flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm ${
+                    active ? "bg-surface-2 font-medium" : "text-muted hover:bg-surface-2 hover:text-text"
+                  }`
+            }
+          >
+            {!compact && <Icon className="size-4" aria-hidden />}
+            {label}
+          </Link>
+        );
+      })}
+    </>
+  );
+}
+
+function CurrentNavLinks({ compact }: { compact: boolean }) {
+  return <NavLinks pathname={usePathname()} compact={compact} />;
+}
+
+/** usePathname suspends on dynamic routes, so the highlighted link streams in after the shell. */
+function Nav({ compact = false }: { compact?: boolean }) {
+  return (
+    <Suspense fallback={<NavLinks pathname={null} compact={compact} />}>
+      <CurrentNavLinks compact={compact} />
+    </Suspense>
+  );
+}
+
 export function Shell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
   const { data: me } = useApi<Me>("/api/auth/me");
   const [assistantOpen, setAssistantOpen] = useLocalFlag(ASSISTANT_KEY);
   const toggleAssistant = () => setAssistantOpen(!assistantOpen);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const logout = async () => {
     await api("/api/auth/logout", { method: "POST" }).catch(() => null);
@@ -48,6 +112,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <MeContext.Provider value={me}>
+      <UserActionsProvider>
       <div className="flex h-dvh overflow-hidden">
         <aside className="hidden w-56 shrink-0 flex-col border-r border-border bg-surface md:flex">
           <div className="px-4 py-4">
@@ -55,22 +120,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <p className="text-xs text-muted">LibreChat admin</p>
           </div>
           <nav className="flex-1 space-y-0.5 px-2" aria-label="Main">
-            {NAV.map(({ href, label, icon: Icon }) => {
-              const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
-              return (
-                <Link
-                  key={href}
-                  href={href}
-                  aria-current={active ? "page" : undefined}
-                  className={`flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm ${
-                    active ? "bg-surface-2 font-medium" : "text-muted hover:bg-surface-2 hover:text-text"
-                  }`}
-                >
-                  <Icon className="size-4" aria-hidden />
-                  {label}
-                </Link>
-              );
-            })}
+            <Nav />
           </nav>
           <div className="border-t border-border p-3">
             <p className="truncate text-sm font-medium">{me?.name ?? " "}</p>
@@ -89,22 +139,21 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="flex items-center justify-between gap-3 border-b border-border bg-surface px-4 py-2">
             <nav className="flex gap-1 overflow-x-auto md:hidden" aria-label="Main">
-              {NAV.map(({ href, label }) => {
-                const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
-                return (
-                  <Link
-                    key={href}
-                    href={href}
-                    aria-current={active ? "page" : undefined}
-                    className={`rounded-md px-2 py-1.5 text-sm whitespace-nowrap ${active ? "bg-surface-2 font-medium" : "text-muted"}`}
-                  >
-                    {label}
-                  </Link>
-                );
-              })}
+              <Nav compact />
             </nav>
-            <div className="hidden md:block" />
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="hidden h-8 w-72 max-w-full items-center gap-2 rounded-md border border-border px-2.5 text-sm text-muted hover:bg-surface-2 md:flex"
+            >
+              <Search className="size-4" aria-hidden />
+              <span className="flex-1 text-left">Search or run a command</span>
+              <kbd className="rounded border border-border px-1 font-mono text-[10px]">⌘K</kbd>
+            </button>
             <div className="flex shrink-0 items-center gap-2">
+              <button type="button" onClick={() => setPaletteOpen(true)} className="p-1.5 text-muted md:hidden" aria-label="Search or run a command">
+                <Search className="size-4" />
+              </button>
               <button type="button" onClick={logout} className="p-1.5 text-muted md:hidden" aria-label="Sign out">
                 <LogOut className="size-4" />
               </button>
@@ -135,6 +184,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </aside>
         )}
       </div>
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        nav={NAV}
+        onToggleAssistant={toggleAssistant}
+        onSignOut={logout}
+      />
+      </UserActionsProvider>
     </MeContext.Provider>
   );
 }

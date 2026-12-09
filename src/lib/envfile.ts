@@ -61,3 +61,20 @@ export function updateEnv(text: string, updates: Record<string, string | null>):
   }
   return out.join("\n") + (out.length ? "\n" : "");
 }
+
+export type EnvEntry = { key: string; value: string; duplicate: boolean };
+
+/**
+ * Every variable once, in first-seen order, with the value that wins (the last
+ * definition, as in `parseEnv`) and whether the text defines it more than once.
+ */
+export function listEnvEntries(text: string): EnvEntry[] {
+  const counts = new Map<string, number>();
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*#/.test(line)) continue;
+    const m = LINE.exec(line);
+    if (m) counts.set(m[1], (counts.get(m[1]) ?? 0) + 1);
+  }
+  const values = parseEnv(text);
+  return [...counts].map(([key, count]) => ({ key, value: values.get(key) ?? "", duplicate: count > 1 }));
+}

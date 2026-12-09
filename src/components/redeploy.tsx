@@ -46,11 +46,14 @@ export function RedeployButton({
           onQueued?.();
         }}
       >
-        <p>Dokploy will redeploy the whole compose stack so that config and environment changes take effect.</p>
+        <p>
+          Dokploy runs the compose stack again with the saved compose file and environment (<span className="font-mono">docker compose up</span>).
+        </p>
         <ul className="list-disc space-y-1 pl-5 text-muted">
-          <li>LibreChat is briefly unavailable and active chats are interrupted.</li>
-          <li>This panel is part of the stack, so it restarts too. Reload the page after a minute.</li>
-          <li>A broken librechat.yaml or env value will stop LibreChat from starting.</li>
+          <li>Services whose environment or compose definition changed are recreated. LibreChat is briefly unavailable if it is one of them.</li>
+          <li>This panel is rebuilt from its repository and restarts. Reload the page after a minute or two.</li>
+          <li>Services that did not change keep running. A librechat.yaml edit is not picked up this way: restart the librechat service instead (Stack, Services).</li>
+          <li>A broken compose file or env value can stop a service from starting.</li>
         </ul>
         <p className="text-muted">
           Reason: <span className="text-text">{reason}</span>

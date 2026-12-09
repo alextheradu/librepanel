@@ -3,51 +3,21 @@
 import { Pencil, Plus, RotateCw, Trash2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
+import { ConfigSaveDialog, IssueList, RestartNotice, useNeedsRestart, type ConfigFile } from "@/components/config-save";
 import { DiffView } from "@/components/diff-view";
 import { EndpointDialog } from "@/components/endpoint-form";
-import { RedeployButton } from "@/components/redeploy";
+import { RestartServiceButton } from "@/components/restart";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, Modal, Notice, PageHeader, Spinner, Table, Td, Th } from "@/components/ui";
-import { ApiError, api, formatDate, useApi } from "@/lib/client";
-import {
-  envVarName,
-  readEndpoints,
-  removeEndpoint,
-  upsertEndpoint,
-  validateConfig,
-  type ConfigIssue,
-  type EndpointForm,
-} from "@/lib/config-schema";
+import { api, formatDate, useApi } from "@/lib/client";
+import { envVarName, readEndpoints, removeEndpoint, upsertEndpoint, validateConfig, type EndpointForm } from "@/lib/config-schema";
 
 const YamlEditor = dynamic(() => import("@/components/yaml-editor"), {
   ssr: false,
   loading: () => <Spinner label="Loading editor" />,
 });
 
-type ConfigFile = {
-  text: string;
-  hash: string;
-  modifiedAt: string | null;
-  exists: boolean;
-  issues: ConfigIssue[];
-  backups: Array<{ name: string; size: number; createdAt: string }>;
-};
-
 type Tab = "editor" | "endpoints" | "backups";
-
-function IssueList({ issues }: { issues: ConfigIssue[] }) {
-  if (!issues.length) return <p className="text-sm text-ok">Valid. No problems found.</p>;
-  return (
-    <ul className="space-y-1.5 text-sm">
-      {issues.map((issue, i) => (
-        <li key={i} className={issue.level === "error" ? "text-danger" : "text-warn"}>
-          <span className="font-medium">{issue.level === "error" ? "Error" : "Warning"}</span>
-          {issue.line ? ` · line ${issue.line}` : ""}: <span className="text-text">{issue.message}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 export default function ConfigPage() {
   const toast = useToast();
@@ -58,9 +28,7 @@ export default function ConfigPage() {
   const [baseText, setBaseText] = useState("");
   const [tab, setTab] = useState<Tab>("editor");
   const [reviewing, setReviewing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [needsRestart, setNeedsRestart] = useState(false);
+  const [, setNeedsRestart] = useNeedsRestart();
   const [endpointDialog, setEndpointDialog] = useState<{ index: number | null } | null>(null);
   const [backupDiff, setBackupDiff] = useState<{ name: string; text: string } | null>(null);
 
@@ -95,30 +63,6 @@ export default function ConfigPage() {
     setText(file.text);
     setBaseText(file.text);
     setBaseHash(file.hash);
-  };
-
-  const save = async () => {
-    if (text === null) return;
-    setSaving(true);
-    setSaveError(null);
-    try {
-      const result = await api<{ hash: string; backup: string | null; changed: boolean }>("/api/config", {
-        method: "PUT",
-        body: { text, expectedHash: baseHash ?? undefined },
-      });
-      const saved = text.replace(/\r\n/g, "\n").replace(/\n*$/, "\n");
-      setText(saved);
-      setBaseText(saved);
-      setBaseHash(result.hash);
-      setReviewing(false);
-      setNeedsRestart(true);
-      toast(result.backup ? `Saved. Previous version kept as ${result.backup}` : "Saved");
-      reload();
-    } catch (e) {
-      setSaveError(e instanceof ApiError ? e.message : String(e));
-    } finally {
-      setSaving(false);
-    }
   };
 
   const applyEndpoint = (index: number | null, endpoint: EndpointForm) => {
@@ -159,15 +103,15 @@ export default function ConfigPage() {
   return (
     <>
       <PageHeader
-        title="Config"
+        title="Config file"
         description="librechat.yaml, edited in place. Every save is validated first and the previous version is kept as a backup. LibreChat reads the file only at startup."
         actions={
           <>
             {dirty && <Button onClick={discard}>Discard edits</Button>}
-            <Button variant="primary" disabled={!dirty || !validation?.ok} onClick={() => { setSaveError(null); setReviewing(true); }}>
+            <Button variant="primary" disabled={!dirty || !validation?.ok} onClick={() => setReviewing(true)}>
               Review &amp; save
             </Button>
-            <RedeployButton reason="apply librechat.yaml changes" label="Restart LibreChat" onQueued={() => setNeedsRestart(false)} />
+            <RestartServiceButton service="librechat" label="Restart LibreChat" onDone={() => setNeedsRestart(false)} />
           </>
         }
       />
@@ -188,11 +132,7 @@ export default function ConfigPage() {
             Someone or something else edited librechat.yaml after you opened it. Saving is blocked until you load the new version; your unsaved edits will be lost.
           </Notice>
         )}
-        {needsRestart && (
-          <Notice tone="accent" title="Saved, not yet live">
-            LibreChat picks up librechat.yaml only on restart. Use Restart LibreChat when you are ready.
-          </Notice>
-        )}
+        <RestartNotice />
 
         {loading && text === null && <Spinner />}
         {text !== null && (
@@ -301,27 +241,25 @@ export default function ConfigPage() {
         )}
       </div>
 
-      <Modal
+      <ConfigSaveDialog
         open={reviewing}
-        onClose={() => !saving && setReviewing(false)}
-        title="Review changes to librechat.yaml"
-        size="xl"
-        footer={
-          <>
-            <Button onClick={() => setReviewing(false)} disabled={saving}>Keep editing</Button>
-            <Button variant="primary" onClick={save} loading={saving} disabled={changedOnDisk}>Save file</Button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          <DiffView before={baseText} after={text ?? ""} />
-          {validation && validation.issues.length > 0 && <IssueList issues={validation.issues} />}
-          <p className="text-xs text-muted">
-            The current file is copied to the backups folder first. Nothing changes in LibreChat until it restarts.
-          </p>
-          {saveError && <p role="alert" className="rounded-md border border-danger/50 px-3 py-2 text-sm text-danger">{saveError}</p>}
-        </div>
-      </Modal>
+        baseText={baseText}
+        baseHash={baseHash}
+        proposed={text ?? ""}
+        onClose={() => setReviewing(false)}
+        onReload={() => {
+          setReviewing(false);
+          discard();
+        }}
+        onSaved={(result) => {
+          setText(result.text);
+          setBaseText(result.text);
+          setBaseHash(result.hash);
+          setReviewing(false);
+          toast(result.backup ? `Saved. Previous version kept as ${result.backup}` : "Saved");
+          reload();
+        }}
+      />
 
       <Modal
         open={backupDiff !== null}

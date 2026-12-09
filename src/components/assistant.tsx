@@ -4,9 +4,11 @@ import { useChat } from "@ai-sdk/react";
 import { getToolName, isToolUIPart, lastAssistantMessageIsCompleteWithApprovalResponses } from "ai";
 import { Check, CircleAlert, Loader2, SendHorizontal, ShieldAlert, Square, SquarePen, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { APPROVAL_TOOLS, GATED_READS, READ_LABELS } from "@/lib/ai-tool-meta";
 import { api, notifyDataChanged } from "@/lib/client";
 import type { ConfigIssue } from "@/lib/config-schema";
 import { formatUsd } from "@/lib/money";
+import { criticalReason, isSecretKey } from "@/lib/stack-shared";
 import { DiffView } from "./diff-view";
 import { useMe } from "./shell";
 import { Button } from "./ui";
@@ -29,30 +31,35 @@ type ToolPart = {
   approval?: { id: string; approved?: boolean; isAutomatic?: boolean };
 };
 
-const WRITE_TOOLS = new Set(["setBalance", "createUser", "banUser", "unbanUser", "deleteUser", "editConfig", "redeploy"]);
-
-const READ_LABELS: Record<string, string> = {
-  listUsers: "Looking up users",
-  getUsage: "Reading usage",
-  getBalance: "Checking balance",
-  readConfig: "Reading librechat.yaml",
-  getDeployStatus: "Checking deploy status",
-};
+const WRITE_TOOLS: ReadonlySet<string> = new Set(APPROVAL_TOOLS);
 
 const SUGGESTIONS = [
   "Who spent the most in the last 7 days?",
-  "Which models cost the most this month?",
-  "Show the custom endpoints in librechat.yaml",
+  "Is every service of the stack running?",
+  "Add $5 to bob@example.com",
+  "Which models can users pick right now?",
 ];
 
 /** Plain-language statement of what a write will do, built from the exact arguments being approved. */
-function describeWrite(name: string, input: Record<string, unknown>): { title: string; detail?: string; danger?: boolean } {
+function describeWrite(
+  name: string,
+  input: Record<string, unknown>,
+): {
+  title: string;
+  detail?: string;
+  /** Exact arguments, shown in full (scrollable, never cut) so nothing can hide past a length limit. */
+  code?: string;
+  danger?: boolean;
+} {
   const email = String(input.email ?? "?");
   switch (name) {
     case "setBalance":
       return { title: `Set balance of ${email} to ${formatUsd(Number(input.usd ?? 0))}`, detail: "Overwrites the current balance." };
     case "createUser":
-      return { title: `Create user ${email}`, detail: "Role USER, email verified. A temporary password is generated and shown here." };
+      return {
+        title: `Create user ${email}`,
+        detail: `${input.name ? `Name ${String(input.name)}. ` : ""}${input.username ? `Username ${String(input.username)}. ` : ""}Role USER, email verified. A temporary password is generated and shown here.`,
+      };
     case "banUser":
       return {
         title: `Ban ${email} ${input.hours ? `for ${input.hours} hours` : "until lifted"}`,
@@ -66,12 +73,93 @@ function describeWrite(name: string, input: Record<string, unknown>): { title: s
         detail: `Removes the account, conversations, messages and related records${input.deleteTransactions ? ", including usage history" : "; usage history is kept"}. Cannot be undone.`,
         danger: true,
       };
+    case "adjustBalance": {
+      const delta = Number(input.deltaUsd ?? 0);
+      return {
+        title: `${delta >= 0 ? "Add" : "Subtract"} ${formatUsd(Math.abs(delta))} ${delta >= 0 ? "to" : "from"} the balance of ${email}`,
+        detail: "Recorded in their transaction history. A balance cannot go below zero.",
+      };
+    }
+    case "updateUserProfile": {
+      const changes = [
+        input.name !== undefined && `name → ${String(input.name)}`,
+        input.username !== undefined && `username → ${String(input.username)}`,
+        input.newEmail !== undefined && `email → ${String(input.newEmail)}`,
+        input.emailVerified !== undefined && `email verified → ${input.emailVerified ? "yes" : "no"}`,
+      ].filter(Boolean);
+      return { title: `Edit the profile of ${email}`, detail: changes.join(" · ") || "No fields given." };
+    }
+    case "setUserRole":
+      return input.role === "ADMIN"
+        ? { title: `Make ${email} an admin`, detail: "Full admin rights in LibreChat and access to this panel, including secrets and the database.", danger: true }
+        : { title: `Change ${email} to a normal user`, detail: "They lose access to this panel and to admin features in LibreChat." };
+    case "resetUserPassword":
+      return { title: `Reset the password of ${email}`, detail: "A temporary password is generated and shown here. They are signed out everywhere." };
+    case "signOutUser":
+      return { title: `Sign ${email} out everywhere`, detail: "Deletes their saved sessions. An open browser keeps working for up to about 15 minutes." };
+    case "resetTwoFactor":
+      return { title: `Turn off two-factor sign-in for ${email}`, detail: "Removes their authenticator secret and backup codes.", danger: true };
     case "editConfig":
       return { title: "Edit librechat.yaml", detail: String(input.summary ?? "") };
+    case "addModels":
+    case "removeModels": {
+      const models = Array.isArray(input.models) ? input.models.map(String) : [];
+      return {
+        title: `${name === "addModels" ? "Add" : "Remove"} ${models.length} model${models.length === 1 ? "" : "s"} ${name === "addModels" ? "to" : "from"} endpoint ${String(input.endpoint ?? "?")}`,
+        detail: `${models.join(", ")} · librechat.yaml is backed up first. Restart LibreChat to apply.`,
+      };
+    }
     case "redeploy":
       return {
-        title: "Redeploy the LibreChat stack",
-        detail: `${String(input.reason ?? "")} · LibreChat is briefly unavailable and this panel restarts.`,
+        title: "Redeploy the stack",
+        detail: `${String(input.reason ?? "")} · Services whose settings changed are recreated; this panel may restart.`,
+        danger: true,
+      };
+    case "restartService":
+      return {
+        title: `Restart the ${String(input.service ?? "?")} service`,
+        detail:
+          input.service === "admin-panel"
+            ? "This panel goes away for a few seconds."
+            : "It is unavailable for a few seconds and anything in progress is interrupted.",
+        danger: true,
+      };
+    case "setEnvVars":
+      return { title: "Change stack environment variables", detail: "Takes effect after a redeploy.", danger: true };
+    case "getDeploymentLog":
+      return {
+        title: "Send the latest deploy log to the AI model",
+        detail: "Build output can include settings printed during the build.",
+      };
+    case "getServiceLog":
+      return {
+        title: `Send the latest log lines of ${String(input.service ?? "?")} to the AI model`,
+        detail: "Logs can contain user emails or message content.",
+      };
+    case "readConversation":
+      return {
+        title: "Send a user's conversation to the AI model",
+        detail: `Conversation ${String(input.conversationId ?? "?")}. The whole chat is shared with the model provider, and the view is logged.`,
+      };
+    case "deleteConversation":
+      return { title: "Delete a conversation permanently", detail: `Conversation ${String(input.conversationId ?? "?")} and all its messages.`, danger: true };
+    case "findDocuments":
+      return {
+        title: `Send documents from the ${String(input.collection ?? "?")} collection to the AI model`,
+        detail: `Up to ${String(input.limit ?? 5)} documents. Credentials are masked; other private data is not.`,
+        code: `filter: ${String(input.filter ?? "{}")}${input.sort ? `\nsort: ${String(input.sort)}` : ""}`,
+      };
+    case "updateDocument":
+      return {
+        title: `Edit a document in ${String(input.collection ?? "?")}`,
+        detail: `_id ${String(input.id ?? "?")}. These fields are set to exactly the values below; this bypasses LibreChat's own checks.`,
+        code: JSON.stringify(input.set ?? {}, null, 2),
+        danger: true,
+      };
+    case "deleteDocument":
+      return {
+        title: `Delete a document from ${String(input.collection ?? "?")}`,
+        detail: `_id ${String(input.id ?? "?")}. Cannot be undone and bypasses LibreChat's own cleanup.`,
         danger: true,
       };
     default:
@@ -126,8 +214,42 @@ function ConfigEditPreview({ edits, onReady }: { edits: unknown; onReady: (ok: b
   );
 }
 
+/** Every variable the assistant wants to write. Secret values start hidden but can be checked before approving. */
+function EnvUpdatePreview({ updates }: { updates: Record<string, string | null> }) {
+  const [shown, setShown] = useState(false);
+  const entries = Object.entries(updates);
+  const hasSecrets = entries.some(([key, value]) => value !== null && isSecretKey(key, value));
+  return (
+    <div className="space-y-1.5">
+      <ul className="max-h-48 space-y-1 overflow-auto rounded-md border border-border bg-surface p-2 font-mono text-xs">
+        {entries.map(([key, value]) => {
+          const secret = value !== null && isSecretKey(key, value);
+          const critical = criticalReason(key);
+          return (
+            <li key={key} className="break-all">
+              {value === null ? (
+                <span className="text-danger">remove {key}</span>
+              ) : (
+                <>
+                  {key} = {secret && !shown ? `•••••• (${value.length} characters)` : value}
+                </>
+              )}
+              {critical && <span className="mt-0.5 block font-sans text-warn">{critical}</span>}
+            </li>
+          );
+        })}
+      </ul>
+      {hasSecrets && (
+        <button type="button" onClick={() => setShown(!shown)} className="text-xs text-accent hover:underline">
+          {shown ? "Hide values" : "Show values before approving"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function WriteResult({ name, output }: { name: string; output: Record<string, unknown> }) {
-  if (name === "createUser" && typeof output.temporaryPassword === "string") {
+  if ((name === "createUser" || name === "resetUserPassword") && typeof output.temporaryPassword === "string") {
     return (
       <div className="space-y-1 text-xs">
         <p>Temporary password (shown once, not shared with the model):</p>
@@ -140,7 +262,7 @@ function WriteResult({ name, output }: { name: string; output: Record<string, un
   if (name === "editConfig") {
     return (
       <p className="text-xs text-muted">
-        {output.saved ? `Saved. Backup: ${String(output.backup ?? "none")}. Redeploy to apply.` : "No change was needed."}
+        {output.saved ? `Saved. Backup: ${String(output.backup ?? "none")}. Restart LibreChat to apply.` : "No change was needed."}
       </p>
     );
   }
@@ -156,7 +278,7 @@ function WriteCard({
   name: string;
   respond: (approvalId: string, approved: boolean) => void;
 }) {
-  const { title, detail, danger } = describeWrite(name, part.input ?? {});
+  const { title, detail, code, danger } = describeWrite(name, part.input ?? {});
   // Config edits are only approvable once the dry run says the result is valid.
   const [previewOk, setPreviewOk] = useState(name !== "editConfig");
 
@@ -179,6 +301,16 @@ function WriteCard({
       </div>
       <p className="mt-1 text-sm font-medium">{title}</p>
       {detail && <p className="mt-0.5 text-xs text-muted">{detail}</p>}
+      {code && (
+        <pre className="mt-2 max-h-48 overflow-auto rounded-md border border-border bg-surface p-2 font-mono text-xs break-all whitespace-pre-wrap">
+          {code}
+        </pre>
+      )}
+      {name === "setEnvVars" && (
+        <div className="mt-2">
+          <EnvUpdatePreview updates={(part.input?.updates ?? {}) as Record<string, string | null>} />
+        </div>
+      )}
 
       {name === "editConfig" && part.state === "approval-requested" && (
         <div className="mt-2">
@@ -262,7 +394,8 @@ export function Assistant({ onClose }: { onClose: () => void }) {
       for (const part of message.parts) {
         if (!isToolUIPart(part)) continue;
         const tool = part as unknown as ToolPart;
-        if (tool.state !== "output-available" || !WRITE_TOOLS.has(getToolName(part))) continue;
+        const toolName = getToolName(part);
+        if (tool.state !== "output-available" || !WRITE_TOOLS.has(toolName) || GATED_READS.has(toolName)) continue;
         if (!finishedWrites.current.has(tool.toolCallId)) {
           finishedWrites.current.add(tool.toolCallId);
           changed = true;
