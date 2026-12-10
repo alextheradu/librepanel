@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SIGN_IN_PROVIDER_IDS } from "@/lib/providers";
 import { adminRoute, audit, json, readBody } from "@/lib/api";
 import { HttpError } from "@/lib/errors";
 import {
@@ -32,6 +33,7 @@ const PatchBody = z.discriminatedUnion("action", [
     username: z.string().max(80).optional(),
     email: z.string().min(3).max(320).optional(),
     emailVerified: z.boolean().optional(),
+    provider: z.enum(SIGN_IN_PROVIDER_IDS).optional(),
   }),
   z.object({ action: z.literal("signout") }),
   z.object({ action: z.literal("reset2fa") }),
@@ -67,6 +69,7 @@ export const PATCH = adminRoute<Ctx>(async (req, ctx, admin) => {
         username: body.username,
         email: body.email,
         emailVerified: body.emailVerified,
+        provider: body.provider,
       });
       if (result.changed.length) audit(admin, "user.profile", { target: result.user.email, changed: result.changed });
       return json(result);

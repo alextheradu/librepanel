@@ -53,7 +53,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
         key: "ALLOW_SOCIAL_REGISTRATION",
         label: "New accounts via social login",
         kind: "boolean",
-        help: "Off: only people who already have an account can use a social login.",
+        help: "Off: only people who already have an account can use a social login, and only when that account's sign-in method is the same provider (Users, Edit profile, Signs in with). An account created with a password is refused until it is switched.",
       },
     ],
   },

@@ -42,7 +42,7 @@ export function RestartServiceButton({
         disabled={!configured}
         title={configured ? undefined : "Set DOKPLOY_URL, DOKPLOY_API_KEY and DOKPLOY_COMPOSE_ID on the panel to enable this"}
       >
-        <RotateCw className={size === "sm" ? "size-3.5" : "size-4"} aria-hidden />
+        <RotateCw aria-hidden />
         {label ?? `Restart ${service}`}
       </Button>
       <ConfirmDialog
@@ -62,7 +62,7 @@ export function RestartServiceButton({
         <p>
           Dokploy restarts the <span className="font-mono">{service}</span> container. Nothing is rebuilt and no other service is touched.
         </p>
-        <ul className="list-disc space-y-1 pl-5 text-muted">
+        <ul className="list-disc space-y-1.5 pl-5 text-[13px] text-muted">
           {isLibreChat && (
             <>
               <li>LibreChat is unavailable for roughly 10 to 30 seconds and chats in progress are interrupted.</li>

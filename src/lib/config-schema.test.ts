@@ -685,3 +685,128 @@ describe("validateConfig for the form sections", () => {
     expect(twoDefaults.issues.map((i) => i.message)).toEqual(["More than one model spec is marked `default`; LibreChat uses the first"]);
   });
 });
+
+/* -------------------------------- web search -------------------------------- */
+
+import {
+  WEB_SEARCH_KEYLESS,
+  WEB_SEARCH_PARTS,
+  WEB_SEARCH_PROVIDERS,
+  readWebSearch,
+  setWebSearch,
+  webSearchEnvVars,
+} from "./config-schema";
+
+const WEB = `version: 1.3.1
+cache: true
+
+# search the web
+webSearch:
+  searchProvider: serper # paid plan
+  scraperProvider: firecrawl
+  rerankerType: jina
+  safeSearch: 2
+  scraperTimeout: 7500
+  firecrawlOptions:
+    # keep pages small
+    formats: [markdown]
+    onlyMainContent: true
+
+interface:
+  webSearch: true # keep
+`;
+
+const WEB_ONLY_FORM_KEYS = `version: 1.3.1
+webSearch:
+  searchProvider: keenable
+  scraperProvider: keenable
+  rerankerType: none
+  safeSearch: 0
+cache: true
+`;
+
+const UNSET = { searchProvider: null, scraperProvider: null, rerankerType: null, safeSearch: null };
+
+describe("web search form", () => {
+  it("reads an absent section as nothing set", () => {
+    expect(readWebSearch(FULL)).toEqual(UNSET);
+    expect(readWebSearch("version: 1.3.1\nwebSearch:\n")).toEqual(UNSET);
+  });
+
+  it("reads a full section", () => {
+    expect(readWebSearch(WEB)).toEqual({ searchProvider: "serper", scraperProvider: "firecrawl", rerankerType: "jina", safeSearch: 2 });
+    expect(readWebSearch(WEB_ONLY_FORM_KEYS).safeSearch).toBe(0);
+  });
+
+  it("writes the keyless setup into a file with no webSearch section", () => {
+    const out = setWebSearch(FULL, WEB_SEARCH_KEYLESS);
+    expect(lineDiff(FULL, out)).toEqual({
+      added: ["webSearch:", "  searchProvider: keenable", "  scraperProvider: keenable", "  rerankerType: none"],
+      removed: [],
+    });
+    expect(readWebSearch(out)).toEqual({ ...WEB_SEARCH_KEYLESS, safeSearch: null });
+    expect(validateConfig(out).issues).toEqual([]);
+  });
+
+  it("changes one value and keeps comments and the keys the form does not edit", () => {
+    const out = setWebSearch(WEB, { scraperProvider: "keenable" });
+    expect(lineDiff(WEB, out)).toEqual({ added: ["  scraperProvider: keenable"], removed: ["  scraperProvider: firecrawl"] });
+    expect(lineDiff(WEB, setWebSearch(WEB, { searchProvider: "tavily", safeSearch: 0 }))).toEqual({
+      added: ["  searchProvider: tavily # paid plan", "  safeSearch: 0"],
+      removed: ["  searchProvider: serper # paid plan", "  safeSearch: 2"],
+    });
+    expect(validateConfig(out).issues).toEqual([]);
+  });
+
+  it("returns the input when nothing changes, and leaves keys it was not given alone", () => {
+    expect(setWebSearch(WEB, readWebSearch(WEB))).toBe(WEB);
+    expect(setWebSearch(WEB, {})).toBe(WEB);
+    expect(setWebSearch(FULL, UNSET)).toBe(FULL);
+    expect(readWebSearch(setWebSearch(WEB, { rerankerType: null }))).toEqual({ searchProvider: "serper", scraperProvider: "firecrawl", rerankerType: null, safeSearch: 2 });
+  });
+
+  it("unsets everything: only the form's keys go when other keys remain", () => {
+    const out = setWebSearch(WEB, UNSET);
+    expect(lineDiff(WEB, out)).toEqual({
+      added: [],
+      removed: ["  searchProvider: serper # paid plan", "  scraperProvider: firecrawl", "  rerankerType: jina", "  safeSearch: 2"],
+    });
+    expect(out).toContain("# search the web\nwebSearch:\n  scraperTimeout: 7500\n  firecrawlOptions:\n    # keep pages small\n");
+    expect(validateConfig(out).issues).toEqual([]);
+  });
+
+  it("unsets everything: an emptied section is removed, not left as {}", () => {
+    const out = setWebSearch(WEB_ONLY_FORM_KEYS, UNSET);
+    expect(out).toBe("version: 1.3.1\ncache: true\n");
+    expect(validateConfig(out).issues).toEqual([]);
+  });
+
+  it("offers only providers the table describes", () => {
+    for (const part of WEB_SEARCH_PARTS) {
+      for (const id of part.options) expect(WEB_SEARCH_PROVIDERS[id]?.id).toBe(id);
+    }
+    expect(Object.values(WEB_SEARCH_KEYLESS).flatMap((id) => WEB_SEARCH_PROVIDERS[id ?? ""].required)).toEqual([]);
+  });
+
+  it("lists the variables the chosen providers read, each once", () => {
+    expect(webSearchEnvVars(FULL, WEB_SEARCH_KEYLESS)).toEqual([{ name: "KEENABLE_API_KEY", required: false, providers: ["Keenable"] }]);
+    expect(webSearchEnvVars(FULL, { searchProvider: "serper", scraperProvider: "serper", rerankerType: "cohere" })).toEqual([
+      { name: "SERPER_API_KEY", required: true, providers: ["Serper"] },
+      { name: "COHERE_API_KEY", required: true, providers: ["Cohere"] },
+    ]);
+    expect(webSearchEnvVars(FULL, { searchProvider: "searxng", scraperProvider: "firecrawl", rerankerType: null }).map((v) => `${v.name}:${v.required}`)).toEqual([
+      "SEARXNG_INSTANCE_URL:true",
+      "SEARXNG_API_KEY:false",
+      "FIRECRAWL_API_KEY:true",
+      "FIRECRAWL_API_URL:false",
+    ]);
+    expect(webSearchEnvVars(FULL, {})).toEqual([]);
+    // A provider id that does not belong to that part (or that LibreChat does not know) reads nothing.
+    expect(webSearchEnvVars(FULL, { searchProvider: "firecrawl", rerankerType: "brave" })).toEqual([]);
+  });
+
+  it("follows a credential the file points at another variable, and skips one written as a literal", () => {
+    const renamed = 'version: 1.3.1\nwebSearch:\n  serperApiKey: "${MY_SERPER}"\n  jinaApiKey: literal-key\n';
+    expect(webSearchEnvVars(renamed, { searchProvider: "serper", rerankerType: "jina" })).toEqual([{ name: "MY_SERPER", required: true, providers: ["Serper"] }]);
+  });
+});

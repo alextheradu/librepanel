@@ -12,7 +12,8 @@ export function proxy(request: NextRequest) {
     process.env.PANEL_SESSION_SECRET,
   );
 
-  if (pathname === "/api/health" || pathname === "/api/auth/login") {
+  // The app icon is shown on the sign-in page, before there is a session.
+  if (pathname === "/api/health" || pathname === "/api/auth/login" || pathname === "/icon.svg") {
     return NextResponse.next();
   }
 

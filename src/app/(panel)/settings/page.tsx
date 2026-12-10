@@ -10,7 +10,8 @@ import { ModelSpecSettings } from "@/components/settings-model-specs";
 import { RateLimitSettings } from "@/components/settings-rate-limits";
 import { RegistrationSettings } from "@/components/settings-registration";
 import { TabBar, useHashTab } from "@/components/settings-shared";
-import { Notice, PageHeader, Spinner } from "@/components/ui";
+import { WebSearchSettings } from "@/components/settings-web-search";
+import { ButtonLink, Notice, PageHeader, Spinner } from "@/components/ui";
 import { validateConfig } from "@/lib/config-schema";
 
 const TABS = [
@@ -18,6 +19,7 @@ const TABS = [
   { id: "registration", label: "Registration" },
   { id: "interface", label: "Interface" },
   { id: "rate-limits", label: "Rate limits" },
+  { id: "web-search", label: "Web search" },
   { id: "mcp", label: "MCP servers" },
   { id: "model-specs", label: "Model specs" },
 ] as const;
@@ -43,6 +45,8 @@ export default function SettingsPage() {
         return <InterfaceSettings key={file.hash} {...props} />;
       case "rate-limits":
         return <RateLimitSettings key={file.hash} {...props} />;
+      case "web-search":
+        return <WebSearchSettings key={file.hash} {...props} />;
       case "mcp":
         return <McpSettings key={file.hash} {...props} />;
       case "model-specs":
@@ -56,8 +60,8 @@ export default function SettingsPage() {
         title="Settings"
         description={
           <>
-            Forms over librechat.yaml. Each save shows you the exact lines that change, validates the file and keeps a backup; comments and keys the forms do not know about are left alone. For anything not covered here, edit the{" "}
-            <Link href="/config" className="underline">config file</Link> directly.
+            Forms over librechat.yaml. Every save shows the lines that change, validates the file and keeps a backup; for anything else, edit the{" "}
+            <Link href="/config" className="text-accent hover:underline">config file</Link>.
           </>
         }
       />
@@ -66,19 +70,20 @@ export default function SettingsPage() {
         {error && <Notice tone="danger" title="Could not read the config">{error}</Notice>}
         {loading && !file && <Spinner />}
         {file && !file.exists && (
-          <Notice tone="warn" title="No librechat.yaml yet" action={<Link href="/config" className="text-sm underline">Open the config file</Link>}>
+          <Notice tone="warn" title="No librechat.yaml yet" action={<ButtonLink href="/config" size="sm">Open the config file</ButtonLink>}>
             Nothing exists at the mounted path. Create the file on the Config file page first (it needs at least a <code className="font-mono">version</code>).
           </Notice>
         )}
         {file && file.exists && !parses && (
-          <Notice tone="danger" title="librechat.yaml has a syntax error" action={<Link href="/config" className="text-sm underline">Fix it in the config file</Link>}>
+          <Notice tone="danger" title="librechat.yaml has a syntax error" action={<ButtonLink href="/config" size="sm">Fix it in the config file</ButtonLink>}>
             The forms cannot read the file until it parses. {file.issues.find((i) => i.level === "error")?.message}
           </Notice>
         )}
         {file && file.exists && parses && (
           <>
             <TabBar tabs={[...TABS]} active={tab} onChange={setTab} label="Settings sections" />
-            {form()}
+            {/* A settings pane reads best as a narrow column: the label and its control stay close. */}
+            <div className="max-w-3xl">{form()}</div>
           </>
         )}
       </div>

@@ -1,10 +1,10 @@
 "use client";
 
-import { Lock, Plus, RotateCw } from "lucide-react";
+import { Database, FileSearch, Lock, Plus, RotateCw } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { DocumentDialog, InsertDialog } from "@/components/db-document";
-import { Badge, Button, Card, Field, Input, Notice, PageHeader, Select, Spinner, Table, Td, Th } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, Field, Input, Notice, PageHeader, SearchInput, Select, Spinner, Table, Td, Th } from "@/components/ui";
 import { useApi } from "@/lib/client";
 import { formatNumber } from "@/lib/money";
 
@@ -71,35 +71,36 @@ function Documents({ info, onCountChanged }: { info: CollectionInfo; onCountChan
       <Card
         flush
         title={
-          <span className="flex flex-wrap items-center gap-2">
+          <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <span className="font-mono">{info.name}</span>
             {info.readOnly && (
               <Badge tone="warn">
                 <Lock className="size-3" aria-hidden /> Read-only
               </Badge>
             )}
+            {page && (
+              <span className="tabular text-[13px] font-normal tracking-normal text-muted">
+                {formatNumber(page.total)} document{page.total === 1 ? "" : "s"}
+                {applied.filter ? " match the filter" : ""}
+              </span>
+            )}
           </span>
-        }
-        description={
-          page
-            ? `${formatNumber(page.total)} document${page.total === 1 ? "" : "s"}${applied.filter ? " match the filter" : ""}`
-            : undefined
         }
         actions={
           <>
             <Button onClick={reload} aria-label="Reload documents">
-              <RotateCw className="size-4" aria-hidden /> Reload
+              <RotateCw aria-hidden /> Reload
             </Button>
             {!info.readOnly && (
-              <Button variant="primary" onClick={() => setInserting(true)}>
-                <Plus className="size-4" aria-hidden /> Insert
+              <Button onClick={() => setInserting(true)}>
+                <Plus aria-hidden /> Insert
               </Button>
             )}
           </>
         }
       >
         <form
-          className="grid gap-3 border-b border-border p-4 md:grid-cols-[1fr_16rem_auto] md:items-start"
+          className="grid gap-x-3 gap-y-2.5 border-b border-border p-3 md:grid-cols-[1fr_16rem_auto] md:items-start"
           onSubmit={(e) => {
             e.preventDefault();
             apply();
@@ -119,7 +120,7 @@ function Documents({ info, onCountChanged }: { info: CollectionInfo; onCountChan
                 spellCheck={false}
                 autoCapitalize="off"
                 autoComplete="off"
-                className="font-mono text-xs"
+                className="font-mono"
               />
             )}
           </Field>
@@ -133,11 +134,11 @@ function Documents({ info, onCountChanged }: { info: CollectionInfo; onCountChan
                 spellCheck={false}
                 autoCapitalize="off"
                 autoComplete="off"
-                className="font-mono text-xs"
+                className="font-mono"
               />
             )}
           </Field>
-          <div className="flex gap-2 md:pt-5">
+          <div className="flex gap-2 md:pt-[25px]">
             <Button type="submit" variant={pending ? "primary" : "secondary"} disabled={Boolean(filterError || sortError)}>
               Apply
             </Button>
@@ -148,12 +149,12 @@ function Documents({ info, onCountChanged }: { info: CollectionInfo; onCountChan
         </form>
 
         {error && (
-          <div className="p-4">
+          <div className="p-3">
             <Notice tone="danger" title="The query did not run">{error}</Notice>
           </div>
         )}
         {loading && !page && !error && <Spinner />}
-        {page && !error && (
+        {page && !error && page.rows.length > 0 && (
           <Table
             head={
               <>
@@ -163,7 +164,7 @@ function Documents({ info, onCountChanged }: { info: CollectionInfo; onCountChan
             }
           >
             {page.rows.map((row) => (
-              <tr key={row.id} onClick={() => setOpenDoc(row.id)} className={`cursor-pointer hover:bg-surface-2/60 ${loading ? "opacity-60" : ""}`}>
+              <tr key={row.id} onClick={() => setOpenDoc(row.id)} className={`cursor-pointer ${loading ? "opacity-60" : ""}`}>
                 <Td className="align-top whitespace-nowrap">
                   <button
                     type="button"
@@ -171,7 +172,7 @@ function Documents({ info, onCountChanged }: { info: CollectionInfo; onCountChan
                       e.stopPropagation();
                       setOpenDoc(row.id);
                     }}
-                    className="block max-w-[13rem] truncate font-mono text-xs hover:underline"
+                    className="block max-w-[13rem] truncate rounded-sm font-mono text-xs"
                     title={row.id}
                   >
                     {row.id}
@@ -182,18 +183,20 @@ function Documents({ info, onCountChanged }: { info: CollectionInfo; onCountChan
                 </Td>
               </tr>
             ))}
-            {!page.rows.length && (
-              <tr>
-                <td colSpan={2} className="px-4 py-8 text-center text-sm text-muted">
-                  {applied.filter ? "No documents match this filter." : "This collection is empty."}
-                </td>
-              </tr>
-            )}
           </Table>
         )}
+        {page && !error && !page.rows.length && (
+          <EmptyState icon={FileSearch} title={applied.filter ? "No documents match this filter" : "This collection is empty"}>
+            {applied.filter
+              ? "Change the filter or reset it to see every document."
+              : info.readOnly
+                ? "Documents appear here once LibreChat stores some."
+                : "Documents appear here once LibreChat stores some, or you insert one."}
+          </EmptyState>
+        )}
         {page && !error && page.total > PAGE_SIZE && (
-          <div className="flex items-center justify-between border-t border-border px-4 py-2 text-xs text-muted">
-            <span>
+          <div className="flex items-center justify-between gap-2 border-t border-border py-2 pr-2 pl-4 text-xs text-muted">
+            <span className="tabular">
               {skip + 1}–{Math.min(skip + PAGE_SIZE, page.total)} of {formatNumber(page.total)}
             </span>
             <div className="flex gap-2">
@@ -251,7 +254,7 @@ function DatabaseBrowser() {
         }
       />
 
-      <div className="mb-4">
+      <div className="mb-6">
         <Notice tone="warn" title="Edits here bypass LibreChat">
           Changes go straight to MongoDB with none of LibreChat’s checks or clean-up, and a wrong edit can break it. Prefer the
           Users, Chats and Settings pages where they cover what you need. Credentials show as{" "}
@@ -263,7 +266,7 @@ function DatabaseBrowser() {
       {loading && !data && <Spinner />}
 
       {data && (
-        <div className="grid gap-4 lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start">
+        <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start">
           {/* Small screens: a select. Large screens: a list beside the documents. */}
           <div className="lg:hidden">
             <Field label="Collection">
@@ -280,17 +283,16 @@ function DatabaseBrowser() {
             </Field>
           </div>
 
-          <Card flush className="hidden lg:block" title={`${collections.length} collections`}>
+          <Card flush className="hidden lg:sticky lg:top-14 lg:block" title={<span className="flex min-h-8 items-end">{`${collections.length} collection${collections.length === 1 ? "" : "s"}`}</span>}>
             <div className="border-b border-border p-2">
-              <Input
-                type="search"
+              <SearchInput
                 placeholder="Find collection"
                 aria-label="Find collection"
                 value={nameFilter}
                 onChange={(e) => setNameFilter(e.target.value)}
               />
             </div>
-            <nav aria-label="Collections" className="max-h-[65vh] overflow-y-auto p-1.5">
+            <nav aria-label="Collections" className="max-h-[calc(100dvh-13rem)] space-y-px overflow-y-auto p-1.5">
               {visible.map((c) => {
                 const active = c.name === selected?.name;
                 return (
@@ -299,13 +301,13 @@ function DatabaseBrowser() {
                     type="button"
                     onClick={() => select(c.name)}
                     aria-current={active ? "true" : undefined}
-                    className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm ${
-                      active ? "bg-surface-2 font-medium" : "text-muted hover:bg-surface-2 hover:text-text"
+                    className={`flex min-h-7 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-left transition-colors pointer-coarse:min-h-10 ${
+                      active ? "bg-fill font-medium" : "hover:bg-fill/60"
                     }`}
                   >
                     <span className="flex min-w-0 items-center gap-1.5">
                       <span className="truncate font-mono text-xs">{c.name}</span>
-                      {c.readOnly && <Lock className="size-3 shrink-0" aria-label="read-only" />}
+                      {c.readOnly && <Lock className="size-3 shrink-0 text-muted" aria-label="read-only" />}
                     </span>
                     <span className="tabular shrink-0 text-xs text-muted">{formatNumber(c.count)}</span>
                   </button>
@@ -319,12 +321,10 @@ function DatabaseBrowser() {
             {selected ? (
               <Documents key={selected.name} info={selected} onCountChanged={reload} />
             ) : (
-              <Card>
-                <p className="text-sm text-muted">
-                  {selectedName
-                    ? `There is no collection named "${selectedName}".`
-                    : "Choose a collection to browse its documents."}
-                </p>
+              <Card flush title={<span className="flex items-end lg:min-h-8">Documents</span>}>
+                <EmptyState icon={Database} title={selectedName ? `There is no collection named "${selectedName}"` : "No collection selected"}>
+                  Choose a collection to browse its documents.
+                </EmptyState>
               </Card>
             )}
           </div>

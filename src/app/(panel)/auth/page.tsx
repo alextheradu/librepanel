@@ -1,10 +1,10 @@
 "use client";
 
 import { Copy } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { RedeployButton } from "@/components/redeploy";
 import { useToast } from "@/components/toast";
-import { Badge, Button, Card, ConfirmDialog, Field, Input, Notice, PageHeader, Select, Spinner } from "@/components/ui";
+import { Badge, Button, Card, ConfirmDialog, IconButton, Input, Notice, PageHeader, Row, Select, Spinner } from "@/components/ui";
 import { api, useApi } from "@/lib/client";
 
 type Setting = {
@@ -47,8 +47,8 @@ function SettingInput({ setting, edits, onEdit, id }: { setting: Setting; edits:
         }}
       >
         <option value="">Not set (LibreChat default)</option>
-        <option value="true">true</option>
-        <option value="false">false</option>
+        <option value="true">On</option>
+        <option value="false">Off</option>
       </Select>
     );
   }
@@ -61,7 +61,7 @@ function SettingInput({ setting, edits, onEdit, id }: { setting: Setting; edits:
         value={edited ? (edits[setting.key] ?? "") : ""}
         placeholder={setting.isSet ? "Set. Leave blank to keep the current value" : "Not set"}
         onChange={(e) => onEdit(e.target.value === "" ? undefined : e.target.value)}
-        className="font-mono"
+        className="font-mono placeholder:font-sans"
       />
     );
   }
@@ -76,8 +76,32 @@ function SettingInput({ setting, edits, onEdit, id }: { setting: Setting; edits:
         if (next === setting.value) onEdit(undefined);
         else onEdit(next === "" ? null : next);
       }}
-      className="font-mono"
+      className="font-mono placeholder:font-sans"
     />
+  );
+}
+
+/** One variable as a settings row: what it is and its env name on the left, the control on the right. */
+function SettingRow({ setting, edits, onEdit }: { setting: Setting; edits: Edits; onEdit: (value: string | null | undefined) => void }) {
+  const id = useId();
+  const edited = setting.key in edits;
+  return (
+    <Row
+      htmlFor={id}
+      label={setting.label}
+      className="max-sm:[&>div:last-child]:w-full"
+      hint={
+        <>
+          <code className="break-all">{setting.key}</code>
+          {setting.help && <span className="mt-0.5 block">{setting.help}</span>}
+          {edited && <span className="mt-0.5 block font-medium text-warn">Unsaved{edits[setting.key] === null ? ": will be removed" : ""}</span>}
+        </>
+      }
+    >
+      <div className="w-full sm:w-80">
+        <SettingInput id={id} setting={setting} edits={edits} onEdit={onEdit} />
+      </div>
+    </Row>
   );
 }
 
@@ -123,13 +147,12 @@ export default function AuthSettingsPage() {
         }
       />
 
-      <div className="space-y-4">
+      <div className="space-y-6">
         {error && <Notice tone="danger" title="Could not load settings from Dokploy">{error}</Notice>}
         {loading && !data && <Spinner />}
         {data && !data.configured && (
           <Notice tone="warn" title="Dokploy is not connected">
-            Set <code className="font-mono">DOKPLOY_URL</code>, <code className="font-mono">DOKPLOY_API_KEY</code> and{" "}
-            <code className="font-mono">DOKPLOY_COMPOSE_ID</code> on the panel service to manage these settings here.
+            Set <code>DOKPLOY_URL</code>, <code>DOKPLOY_API_KEY</code> and <code>DOKPLOY_COMPOSE_ID</code> on the panel service to manage these settings here.
           </Notice>
         )}
 
@@ -141,8 +164,8 @@ export default function AuthSettingsPage() {
 
         {missingPassThrough.length > 0 && (
           <Notice tone="warn" title="The compose file does not pass these variables to LibreChat">
-            <p>Add these lines under the librechat service&apos;s <code className="font-mono">environment:</code> in the compose file, or the values will never reach the container:</p>
-            <pre className="mt-2 overflow-x-auto rounded bg-surface-2 p-2 font-mono text-xs text-text">
+            <p>Add these lines under the librechat service&apos;s <code>environment:</code> in the compose file, or the values will never reach the container:</p>
+            <pre className="mt-2 overflow-x-auto rounded-lg bg-fill px-3 py-2 text-xs text-text">
               {missingPassThrough.map((s) => `- ${s.key}=\${${s.key}}`).join("\n")}
             </pre>
           </Notice>
@@ -158,37 +181,28 @@ export default function AuthSettingsPage() {
             return (
               <Card
                 key={group.id}
+                flush
                 title={group.title}
                 description={group.description}
                 actions={group.callbackPath ? <Badge tone={idSet && secretSet ? "ok" : "neutral"}>{idSet && secretSet ? "Credentials set" : "Not configured"}</Badge> : undefined}
               >
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="inset-rows">
                   {group.settings.map((setting) => (
-                    <Field
-                      key={setting.key}
-                      label={`${setting.label} · ${setting.key}`}
-                      hint={
-                        <>
-                          {setting.help}
-                          {setting.key in edits && (
-                            <span className="text-warn"> {setting.help ? "· " : ""}Unsaved{edits[setting.key] === null ? ": will be removed" : ""}</span>
-                          )}
-                        </>
-                      }
-                    >
-                      {(id) => <SettingInput id={id} setting={setting} edits={edits} onEdit={(value) => setEdit(setting.key, value)} />}
-                    </Field>
+                    <SettingRow key={setting.key} setting={setting} edits={edits} onEdit={(value) => setEdit(setting.key, value)} />
                   ))}
+                  {redirect && (
+                    <div className="px-4 py-2.5">
+                      <p className="text-sm">Redirect URI</p>
+                      <p className="mt-0.5 text-xs text-muted">Register this with {group.title}.</p>
+                      <div className="mt-1.5 flex items-center gap-1 rounded-lg bg-fill py-0.5 pr-0.5 pl-2.5">
+                        <code className="min-w-0 flex-1 text-xs break-all">{redirect}</code>
+                        <IconButton label="Copy redirect URI" onClick={() => copy(redirect)}>
+                          <Copy />
+                        </IconButton>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                {redirect && (
-                  <div className="mt-4 flex flex-wrap items-center gap-2 rounded-md bg-surface-2 px-3 py-2 text-xs">
-                    <span className="text-muted">Redirect URI to register with {group.title}:</span>
-                    <code className="font-mono break-all">{redirect}</code>
-                    <button type="button" onClick={() => copy(redirect)} aria-label="Copy redirect URI" className="rounded p-1 text-muted hover:text-text">
-                      <Copy className="size-3.5" />
-                    </button>
-                  </div>
-                )}
               </Card>
             );
           })}
@@ -208,7 +222,7 @@ export default function AuthSettingsPage() {
         }}
       >
         <p>These variables are written to the compose service&apos;s environment in Dokploy. Other variables are left untouched.</p>
-        <ul className="space-y-1 rounded-md bg-surface-2 p-3 font-mono text-xs">
+        <ul className="space-y-1 rounded-lg bg-fill px-3 py-2.5 font-mono text-xs break-all">
           {editKeys.map((key) => {
             const setting = allSettings.find((s) => s.key === key);
             const value = edits[key];

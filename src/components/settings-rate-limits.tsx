@@ -4,9 +4,37 @@ import { useMemo, useState } from "react";
 import { RATE_LIMIT_GROUPS, readRateLimits, setRateLimits } from "@/lib/config-schema";
 import type { Propose } from "./config-save";
 import { FormActions } from "./settings-shared";
-import { Card, Input } from "./ui";
+import { Card, Input, Row } from "./ui";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+const Edited = () => <span className="ml-2 text-xs font-medium text-warn">Edited</span>;
+
+type LimitField = (typeof RATE_LIMIT_GROUPS)[number]["fields"][number];
+
+/** What a pair of "max" and "window" fields limits, by the prefix their keys share. */
+const SCOPE_LABELS: Record<string, string> = { ip: "Per IP address", user: "Per user" };
+
+/**
+ * The rows of a group. A count and the window it applies to are one setting
+ * ("20 requests every 5 minutes"), so `xMax` and `xWindowInMinutes` share a row.
+ */
+function rowsOf(fields: LimitField[]): Array<{ label: string; max?: LimitField; window?: LimitField; single?: LimitField }> {
+  const rows: Array<{ label: string; max?: LimitField; window?: LimitField; single?: LimitField }> = [];
+  const paired = new Set<string>();
+  for (const field of fields) {
+    if (paired.has(field.key)) continue;
+    const scope = field.key.endsWith("Max") ? field.key.slice(0, -3) : null;
+    const window = scope ? fields.find((f) => f.key === `${scope}WindowInMinutes`) : undefined;
+    if (scope && window) {
+      paired.add(window.key);
+      rows.push({ label: SCOPE_LABELS[scope] ?? field.label, max: field, window });
+    } else {
+      rows.push({ label: field.label, single: field });
+    }
+  }
+  return rows;
+}
 
 function draftOf(text: string): Record<string, string> {
   const section = readRateLimits(text);
@@ -63,35 +91,68 @@ export function RateLimitSettings({ text, propose }: { text: string; propose: Pr
   }, [text, values, invalid]);
   const dirty = next !== null ? next !== text : JSON.stringify(draft) !== JSON.stringify(initial);
 
-  return (
-    <Card flush title="Rate limits" description="How many requests of each kind LibreChat accepts per time window. An empty box leaves LibreChat's built-in limit in place.">
-      <div className="divide-y divide-border">
-        {RATE_LIMIT_GROUPS.map((group) => (
-          <fieldset key={group.key} className="grid gap-3 p-4 lg:grid-cols-[14rem_minmax(0,1fr)]">
-            <div>
-              <legend className="text-sm font-medium">{group.label}</legend>
-              <p className="text-xs text-muted">{group.hint}</p>
-              <code className="font-mono text-xs text-muted">rateLimits.{group.key}</code>
-            </div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {group.fields.map((field) => {
-                const key = `${group.key}.${field.key}`;
-                const changed = draft[key] !== initial[key];
-                return (
-                  <label key={key} className="space-y-1 text-xs">
-                    <span className={`block ${changed ? "font-medium text-warn" : "text-muted"}`}>
-                      {field.label}
-                      {changed ? " (changed)" : ""}
-                    </span>
-                    <Input inputMode="numeric" value={draft[key]} placeholder="Default" onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))} />
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
-        ))}
+  const box = (groupKey: string, groupLabel: string, field: LimitField) => {
+    const key = `${groupKey}.${field.key}`;
+    return (
+      <div className="w-24">
+        <Input
+          aria-label={`${groupLabel}: ${field.label}`}
+          inputMode="numeric"
+          className="text-right tabular"
+          value={draft[key]}
+          placeholder="Default"
+          onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
+        />
       </div>
-      <FormActions dirty={dirty} invalid={invalid} onReset={() => setDraft(initial)} onReview={() => next !== null && propose(() => next, "rate limits")} />
-    </Card>
+    );
+  };
+  const changed = (groupKey: string, ...fields: Array<LimitField | undefined>) =>
+    fields.some((f) => f && draft[`${groupKey}.${f.key}`] !== initial[`${groupKey}.${f.key}`]);
+
+  return (
+    <div className="space-y-6">
+      <p className="max-w-[68ch] px-1 text-[13px] text-muted">
+        How many requests of each kind LibreChat accepts per time window. An empty box leaves LibreChat&apos;s built-in limit in place.
+      </p>
+
+      {RATE_LIMIT_GROUPS.map((group) => (
+        <Card
+          key={group.key}
+          flush
+          title={group.label}
+          description={group.hint}
+          actions={<code className="font-mono text-xs text-muted">rateLimits.{group.key}</code>}
+        >
+          <div className="inset-rows">
+            {rowsOf(group.fields).map((row) => (
+              <Row
+                key={(row.max ?? row.single)?.key}
+                label={
+                  <>
+                    {row.label}
+                    {changed(group.key, row.max, row.window, row.single) && <Edited />}
+                  </>
+                }
+              >
+                {row.max && row.window ? (
+                  <>
+                    {box(group.key, group.label, row.max)}
+                    <span className="text-[13px] text-muted">every</span>
+                    {box(group.key, group.label, row.window)}
+                    <span className="text-[13px] text-muted">min</span>
+                  </>
+                ) : (
+                  row.single && box(group.key, group.label, row.single)
+                )}
+              </Row>
+            ))}
+          </div>
+        </Card>
+      ))}
+
+      <div className={`rounded-xl [&>div]:border-t-0 ${dirty ? "sticky bottom-4 z-20 bg-elevated shadow-pop" : "bg-surface"}`}>
+        <FormActions dirty={dirty} invalid={invalid} onReset={() => setDraft(initial)} onReview={() => next !== null && propose(() => next, "rate limits")} />
+      </div>
+    </div>
   );
 }

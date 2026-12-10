@@ -1,6 +1,6 @@
 "use client";
 
-import { RotateCw } from "lucide-react";
+import { Check, RotateCw } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { ApiError, api, useApi } from "@/lib/client";
 import { validateConfig, type ConfigIssue } from "@/lib/config-schema";
@@ -8,7 +8,7 @@ import { useLocalFlag } from "@/lib/hooks";
 import { DiffView } from "./diff-view";
 import { RestartServiceButton } from "./restart";
 import { useToast } from "./toast";
-import { Button, Modal, Notice } from "./ui";
+import { Badge, Button, Modal, Notice } from "./ui";
 
 /** What GET /api/config returns. */
 export type ConfigFile = {
@@ -25,14 +25,23 @@ export type ConfigSaveResult = { hash: string; backup: string | null; changed: b
 /** Set after a save and cleared by a restart, so the reminder follows the admin from page to page. */
 const RESTART_KEY = "librepanel:config-needs-restart";
 
+/** Validation results as rows: what kind, what is wrong, and the line it is on. */
 export function IssueList({ issues }: { issues: ConfigIssue[] }) {
-  if (!issues.length) return <p className="text-sm text-ok">Valid. No problems found.</p>;
+  if (!issues.length) {
+    return (
+      <p className="flex items-center gap-2 text-sm">
+        <Check className="size-4 shrink-0 text-ok" strokeWidth={2.5} aria-hidden />
+        Valid. No problems found.
+      </p>
+    );
+  }
   return (
-    <ul className="space-y-1.5 text-sm">
+    <ul className="divide-y divide-border text-sm">
       {issues.map((issue, i) => (
-        <li key={i} className={issue.level === "error" ? "text-danger" : "text-warn"}>
-          <span className="font-medium">{issue.level === "error" ? "Error" : "Warning"}</span>
-          {issue.line ? ` · line ${issue.line}` : ""}: <span className="text-text">{issue.message}</span>
+        <li key={i} className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 py-2 first:pt-0 last:pb-0">
+          <Badge tone={issue.level === "error" ? "danger" : "warn"}>{issue.level === "error" ? "Error" : "Warning"}</Badge>
+          <span className="min-w-0 flex-1 basis-48 wrap-anywhere">{issue.message}</span>
+          {issue.line ? <span className="tabular shrink-0 font-mono text-xs text-muted">line {issue.line}</span> : null}
         </li>
       ))}
     </ul>
@@ -52,11 +61,11 @@ export function RestartNotice() {
       tone="accent"
       title="Saved, not yet live"
       action={
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Button variant="ghost" size="sm" onClick={() => setNeedsRestart(false)}>
             Dismiss
           </Button>
-          <RestartServiceButton service="librechat" label="Restart LibreChat" variant="primary" size="sm" onDone={() => setNeedsRestart(false)} />
+          <RestartServiceButton service="librechat" label="Restart LibreChat" size="sm" onDone={() => setNeedsRestart(false)} />
         </div>
       }
     >
@@ -148,7 +157,7 @@ export function ConfigSaveDialog({
                 onReload();
               }}
             >
-              <RotateCw className="size-4" aria-hidden /> Load the new version
+              <RotateCw aria-hidden /> Load the new version
             </Button>
           ) : (
             <Button variant="primary" onClick={save} loading={saving} disabled={!validation.ok}>
@@ -161,16 +170,14 @@ export function ConfigSaveDialog({
       <div className="space-y-3">
         <DiffView before={baseText} after={proposed} />
         {validation.issues.length > 0 && <IssueList issues={validation.issues} />}
-        {!validation.ok && <p className="text-sm text-danger">This would not be a valid config, so it cannot be saved.</p>}
+        {!validation.ok && <p className="text-[13px] text-danger">This would not be a valid config, so it cannot be saved.</p>}
         <p className="text-xs text-muted">
           The current file is copied to the backups folder first. Nothing changes in LibreChat until it restarts.
         </p>
         {failure && (
-          <div role="alert" className="space-y-2 rounded-md border border-danger/50 px-3 py-2 text-sm">
+          <div role="alert" className="space-y-2 rounded-lg bg-danger/12 px-3 py-2 text-[13px]">
             <p className="text-danger">{failure.message}</p>
-            {failure.conflict && (
-              <p className="text-text/80">Nothing was written. Load the new version, then make your change again.</p>
-            )}
+            {failure.conflict && <p>Nothing was written. Load the new version, then make your change again.</p>}
             {failure.issues.length > 0 && <IssueList issues={failure.issues} />}
           </div>
         )}

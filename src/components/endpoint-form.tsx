@@ -3,11 +3,15 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { envVarName, type EndpointForm, type TokenRates } from "@/lib/config-schema";
-import { Button, Field, Input, Modal } from "./ui";
+import { Toggle } from "./settings-shared";
+import { Button, Field, IconButton, Input, Modal, Textarea } from "./ui";
 
 type RateRow = { model: string; prompt: string; completion: string; context: string };
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** Model, three numbers and a remove button on one line; on narrow screens the model takes its own line. */
+const RATE_GRID = "grid grid-cols-[repeat(3,minmax(0,1fr))_auto] gap-2 sm:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_auto]";
 
 /**
  * Form for one `endpoints.custom` entry. The API key is entered as the NAME of
@@ -92,23 +96,23 @@ export function EndpointDialog({
       }
     >
       <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-x-3 gap-y-4 sm:grid-cols-2">
           <Field label="Name" hint="Shown in LibreChat's endpoint menu.">
             {(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} placeholder="OpenRouter" />}
           </Field>
           <Field label="Base URL">
-            {(id) => <Input id={id} value={baseURL} onChange={(e) => setBaseURL(e.target.value)} placeholder="https://openrouter.ai/api/v1" spellCheck={false} />}
+            {(id) => <Input id={id} value={baseURL} onChange={(e) => setBaseURL(e.target.value)} placeholder="https://openrouter.ai/api/v1" spellCheck={false} className="font-mono" />}
           </Field>
         </div>
 
-        <div className="space-y-2">
+        <div>
           <Field
             label="API key environment variable"
             hint={
               userProvided
                 ? "Each user enters their own key in LibreChat."
                 : keyEnv.trim()
-                  ? <>Written as <code className="font-mono">{`\${${keyEnv.trim()}}`}</code>. The variable must exist on the librechat service.</>
+                  ? <>Written as <code>{`\${${keyEnv.trim()}}`}</code>. The variable must exist on the librechat service.</>
                   : literalKey
                     ? "The file currently holds a literal key. It is kept unless you enter a variable name here."
                     : "The variable must be set on the librechat service in Dokploy."
@@ -118,53 +122,61 @@ export function EndpointDialog({
               <Input id={id} value={keyEnv} onChange={(e) => setKeyEnv(e.target.value)} placeholder="OPENROUTER_KEY" disabled={userProvided} spellCheck={false} className="font-mono" />
             )}
           </Field>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={userProvided} onChange={(e) => setUserProvided(e.target.checked)} />
-            Users provide their own key
-          </label>
+          <div className="mt-1">
+            <Toggle checked={userProvided} onChange={setUserProvided} label="Users provide their own key" />
+          </div>
         </div>
 
-        <Field label="Models" hint="One per line. These are the defaults shown when fetching is off or fails.">
-          {(id) => (
-            <textarea
-              id={id}
-              value={models}
-              onChange={(e) => setModels(e.target.value)}
-              rows={4}
-              spellCheck={false}
-              placeholder={"moonshotai/kimi-k3\nzai/glm-5.3"}
-              className="w-full rounded-md border border-border bg-surface px-2.5 py-2 font-mono text-sm placeholder:text-muted"
+        <div className="border-t border-border pt-4">
+          <Field label="Models" hint="One per line. These are the defaults shown when fetching is off or fails.">
+            {(id) => (
+              <Textarea
+                id={id}
+                value={models}
+                onChange={(e) => setModels(e.target.value)}
+                rows={4}
+                spellCheck={false}
+                placeholder={"moonshotai/kimi-k3\nzai/glm-5.3"}
+                className="font-mono"
+              />
+            )}
+          </Field>
+          <div className="mt-1">
+            <Toggle
+              checked={fetchModels}
+              onChange={setFetchModels}
+              label={
+                <>
+                  Fetch the model list from the provider (<code className="text-[13px]">models.fetch</code>)
+                </>
+              }
             />
-          )}
-        </Field>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={fetchModels} onChange={(e) => setFetchModels(e.target.checked)} />
-          Fetch the model list from the provider (<code className="font-mono">models.fetch</code>)
-        </label>
+          </div>
+        </div>
 
-        <fieldset className="space-y-2">
-          <legend className="text-xs font-medium text-muted">Token config (optional)</legend>
+        <fieldset className="space-y-2 border-t border-border pt-4">
+          <legend className="contents text-[13px] font-medium">Token config (optional)</legend>
           <p className="text-xs text-muted">
             Per-model pricing in USD per 1M tokens and the context window in tokens. Needed for balances to charge correctly on models LibreChat does not know.
           </p>
           {rates.length > 0 && (
-            <div className="grid grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_auto] gap-2 text-xs text-muted">
-              <span>Model</span><span>Prompt $/1M</span><span>Completion $/1M</span><span>Context</span><span />
+            <div aria-hidden className={`${RATE_GRID} pt-1 text-xs text-muted max-sm:hidden`}>
+              <span>Model</span><span>Prompt $/1M</span><span>Completion $/1M</span><span>Context</span><span className="w-8 pointer-coarse:w-10" />
             </div>
           )}
           {rates.map((r, i) => (
-            <div key={i} className="grid grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_auto] gap-2">
-              <Input aria-label="Model" value={r.model} onChange={(e) => setRate(i, { model: e.target.value })} className="font-mono" spellCheck={false} />
-              <Input aria-label="Prompt rate" inputMode="decimal" value={r.prompt} onChange={(e) => setRate(i, { prompt: e.target.value })} />
-              <Input aria-label="Completion rate" inputMode="decimal" value={r.completion} onChange={(e) => setRate(i, { completion: e.target.value })} />
-              <Input aria-label="Context window" inputMode="numeric" value={r.context} onChange={(e) => setRate(i, { context: e.target.value })} />
-              <button type="button" aria-label="Remove row" onClick={() => setRates((rows) => rows.filter((_, j) => j !== i))} className="rounded p-2 text-muted hover:bg-surface-2 hover:text-danger">
-                <Trash2 className="size-4" />
-              </button>
+            <div key={i} className={`${RATE_GRID} items-center max-sm:pt-1`}>
+              <Input aria-label="Model" placeholder="Model id" value={r.model} onChange={(e) => setRate(i, { model: e.target.value })} className="font-mono max-sm:col-span-full" spellCheck={false} />
+              <Input aria-label="Prompt rate" placeholder="Prompt" inputMode="decimal" value={r.prompt} onChange={(e) => setRate(i, { prompt: e.target.value })} className="tabular" />
+              <Input aria-label="Completion rate" placeholder="Completion" inputMode="decimal" value={r.completion} onChange={(e) => setRate(i, { completion: e.target.value })} className="tabular" />
+              <Input aria-label="Context window" placeholder="Context" inputMode="numeric" value={r.context} onChange={(e) => setRate(i, { context: e.target.value })} className="tabular" />
+              <IconButton label="Remove row" onClick={() => setRates((rows) => rows.filter((_, j) => j !== i))}>
+                <Trash2 />
+              </IconButton>
             </div>
           ))}
           <Button size="sm" onClick={() => setRates((rows) => [...rows, { model: modelList[rows.length] ?? "", prompt: "", completion: "", context: "" }])}>
-            <Plus className="size-3.5" aria-hidden /> Add model pricing
+            <Plus aria-hidden /> Add model pricing
           </Button>
         </fieldset>
 

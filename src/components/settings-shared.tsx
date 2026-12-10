@@ -2,7 +2,7 @@
 
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import { useId, useState, useSyncExternalStore } from "react";
-import { Button, Input } from "./ui";
+import { Button, IconButton, Input, Segmented, Switch } from "./ui";
 
 /** Small form pieces shared by the Settings and Models pages. */
 
@@ -24,28 +24,13 @@ export function Toggle({
 }) {
   const id = useId();
   return (
-    <div className="flex items-start gap-3 py-1.5">
-      <button
-        id={id}
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full border transition-colors disabled:opacity-50 ${
-          checked ? "border-accent bg-accent" : "border-border bg-surface-2"
-        }`}
-      >
-        <span
-          aria-hidden
-          className={`absolute top-0.5 size-3.5 rounded-full transition-[left] ${checked ? "left-[18px] bg-accent-fg" : "left-0.5 bg-muted"}`}
-        />
-      </button>
+    <div className="flex items-center justify-between gap-4 py-2">
       <label htmlFor={id} className="min-w-0 cursor-pointer text-sm">
-        <span className={changed ? "font-medium" : ""}>{label}</span>
-        {changed && <span className="ml-2 text-xs text-warn">changed</span>}
-        {hint && <span className="block text-xs text-muted">{hint}</span>}
+        <span>{label}</span>
+        {changed && <span className="ml-2 text-xs font-medium text-warn">Edited</span>}
+        {hint && <span className="mt-0.5 block text-xs text-muted">{hint}</span>}
       </label>
+      <Switch id={id} checked={checked} onChange={onChange} disabled={disabled} />
     </div>
   );
 }
@@ -80,21 +65,8 @@ export function TabBar<T extends string>({
   label: string;
 }) {
   return (
-    <div role="tablist" aria-label={label} className="flex gap-1 overflow-x-auto border-b border-border">
-      {tabs.map((t) => (
-        <button
-          key={t.id}
-          role="tab"
-          type="button"
-          aria-selected={active === t.id}
-          onClick={() => onChange(t.id)}
-          className={`-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap ${
-            active === t.id ? "border-accent font-medium" : "border-transparent text-muted hover:text-text"
-          }`}
-        >
-          {t.label}
-        </button>
-      ))}
+    <div className="mb-5">
+      <Segmented items={tabs} value={active} onChange={onChange} label={label} />
     </div>
   );
 }
@@ -129,10 +101,15 @@ export function ChipList({
       {values.length > 0 ? (
         <ul className="flex flex-wrap gap-1.5">
           {values.map((v) => (
-            <li key={v} className={`inline-flex items-center gap-1 rounded-md border border-border bg-surface-2 py-0.5 pr-1 pl-2 text-xs ${mono ? "font-mono" : ""}`}>
+            <li key={v} className={`inline-flex h-7 items-center gap-0.5 rounded-full bg-fill pr-1 pl-2.5 text-xs ${mono ? "font-mono" : ""}`}>
               {v}
-              <button type="button" aria-label={`Remove ${v}`} onClick={() => onChange(values.filter((x) => x !== v))} className="rounded p-0.5 text-muted hover:text-danger">
-                <X className="size-3" />
+              <button
+                type="button"
+                aria-label={`Remove ${v}`}
+                onClick={() => onChange(values.filter((x) => x !== v))}
+                className="pressable grid size-5 place-items-center rounded-full text-muted hover:bg-fill-strong hover:text-danger"
+              >
+                <X className="size-3" strokeWidth={2.5} />
               </button>
             </li>
           ))}
@@ -155,7 +132,7 @@ export function ChipList({
           className={`max-w-xs ${mono ? "font-mono" : ""}`}
         />
         <Button onClick={add} disabled={!draft.trim()}>
-          <Plus className="size-4" aria-hidden /> {addLabel}
+          <Plus aria-hidden /> {addLabel}
         </Button>
       </div>
     </div>
@@ -189,13 +166,13 @@ export function KeyValueEditor({
         <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto] gap-2">
           <Input aria-label="Name" value={row.key} onChange={(e) => set(i, { key: e.target.value })} placeholder={keyPlaceholder} spellCheck={false} className="font-mono" />
           <Input aria-label="Value" value={row.value} onChange={(e) => set(i, { value: e.target.value })} placeholder={valuePlaceholder} spellCheck={false} className="font-mono" />
-          <button type="button" aria-label="Remove row" onClick={() => onChange(rows.filter((_, j) => j !== i))} className="rounded p-2 text-muted hover:bg-surface-2 hover:text-danger">
-            <X className="size-4" />
-          </button>
+          <IconButton label="Remove row" onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+            <X />
+          </IconButton>
         </div>
       ))}
       <Button size="sm" onClick={() => onChange([...rows, { key: "", value: "" }])}>
-        <Plus className="size-3.5" aria-hidden /> {addLabel}
+        <Plus aria-hidden /> {addLabel}
       </Button>
     </div>
   );
@@ -203,7 +180,7 @@ export function KeyValueEditor({
 
 /** Up/down buttons for a row in an ordered list. */
 export function MoveButtons({ index, count, onMove, label }: { index: number; count: number; onMove: (from: number, to: number) => void; label: string }) {
-  const cls = "rounded p-1.5 text-muted hover:bg-surface-2 hover:text-text disabled:opacity-30 disabled:hover:bg-transparent";
+  const cls = "pressable grid size-7 place-items-center rounded-full text-muted hover:bg-fill hover:text-text disabled:opacity-30 disabled:hover:bg-transparent";
   return (
     <>
       <button type="button" aria-label={`Move ${label} up`} title="Move up" disabled={index === 0} onClick={() => onMove(index, index - 1)} className={cls}>
@@ -227,12 +204,12 @@ export function FormActions({ dirty, invalid, onReset, onReview }: { dirty: bool
   return (
     <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3">
       {invalid && <p className="mr-auto text-xs text-danger">{invalid}</p>}
-      {!invalid && !dirty && <p className="mr-auto text-xs text-muted">No unsaved changes.</p>}
+      {!invalid && <p className="mr-auto text-xs text-muted">{dirty ? "Unsaved changes" : "No changes"}</p>}
       <Button onClick={onReset} disabled={!dirty}>
         Reset
       </Button>
       <Button variant="primary" onClick={onReview} disabled={!dirty || Boolean(invalid)}>
-        Review &amp; save
+        Review and save
       </Button>
     </div>
   );

@@ -3,6 +3,7 @@ import type { Document, Filter } from "mongodb";
 import { getBalanceConfig } from "./config-file";
 import { HttpError } from "./errors";
 import { collection, db, toObjectId, type ObjectId } from "./mongo";
+import { SIGN_IN_PROVIDER_IDS } from "./providers";
 
 export const BCRYPT_ROUNDS = 10;
 export type Role = "ADMIN" | "USER";
@@ -385,7 +386,7 @@ export async function deleteUser(
 
 /* --------------------------- profile & access --------------------------- */
 
-export type ProfileInput = { name?: string; username?: string; email?: string; emailVerified?: boolean };
+export type ProfileInput = { name?: string; username?: string; email?: string; emailVerified?: boolean; provider?: string };
 
 /** Edits the fields an admin may change by hand. Email and username stay unique. */
 export async function updateProfile(id: string, input: ProfileInput) {
@@ -421,6 +422,11 @@ export async function updateProfile(id: string, input: ProfileInput) {
   }
   if (input.emailVerified !== undefined && input.emailVerified !== Boolean(current.emailVerified)) {
     set.emailVerified = input.emailVerified;
+  }
+
+  if (input.provider !== undefined && input.provider !== String(current.provider ?? "local")) {
+    if (!(SIGN_IN_PROVIDER_IDS as readonly string[]).includes(input.provider)) throw new HttpError(400, "Unknown sign-in method");
+    set.provider = input.provider;
   }
 
   const changed = Object.keys(set);

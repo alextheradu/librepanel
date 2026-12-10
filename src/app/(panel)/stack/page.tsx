@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { StackCompose } from "@/components/stack-compose";
 import { StackDeployments, type ComposeSummary, type Deployment } from "@/components/stack-deployments";
 import { StackEnv } from "@/components/stack-env";
 import { StackServices } from "@/components/stack-services";
-import { Badge, Button, Notice, PageHeader, Spinner } from "@/components/ui";
+import { Button, Notice, PageHeader, Segmented, Spinner } from "@/components/ui";
 import { useApi } from "@/lib/client";
 import type { ServiceInfo } from "@/lib/stack-shared";
 
@@ -67,46 +67,56 @@ export default function StackPage() {
 
   const down = configured ? data.services.filter((s) => s.state !== "running").length : 0;
 
+  // The status rides along in the tab as a dot plus words, in the tab's own text color so it
+  // stays readable on the selected segment. Memoized so the control only re-measures on change.
+  const tabItems = useMemo(
+    () =>
+      TABS.map((t) => {
+        const note =
+          t.id === "services" && down > 0
+            ? { dot: "bg-danger", text: `${down} not running` }
+            : t.id === "deployments" && inProgress
+              ? { dot: "bg-accent", text: "running" }
+              : null;
+        return {
+          id: t.id,
+          label: note ? (
+            <span className="inline-flex items-center gap-2">
+              {t.label}
+              <span className="inline-flex items-center gap-1 text-xs font-normal">
+                <span aria-hidden className={`size-1.5 rounded-full ${note.dot}`} />
+                {note.text}
+              </span>
+            </span>
+          ) : (
+            t.label
+          ),
+        };
+      }),
+    [down, inProgress],
+  );
+
   return (
     <>
       <PageHeader
         title="Stack"
-        description="The Docker Compose stack LibreChat runs in, controlled through Dokploy: containers, deployments, environment variables and the compose file."
+        description="The Docker Compose stack LibreChat runs in, managed through Dokploy."
         actions={<Button onClick={reload}>Refresh</Button>}
       />
 
-      <div className="space-y-4">
+      <div className="space-y-5">
         {error && <Notice tone="danger" title="Could not reach Dokploy">{error}</Notice>}
         {loading && !data && <Spinner />}
         {data && !data.configured && (
           <Notice tone="warn" title="Dokploy is not connected">
-            Set <code className="font-mono">DOKPLOY_URL</code>, <code className="font-mono">DOKPLOY_API_KEY</code> and{" "}
-            <code className="font-mono">DOKPLOY_COMPOSE_ID</code> on the panel service. Until then, manage the stack from the Dokploy dashboard.
+            Set <code>DOKPLOY_URL</code>, <code>DOKPLOY_API_KEY</code> and <code>DOKPLOY_COMPOSE_ID</code> on the panel service. Until then,
+            manage the stack from the Dokploy dashboard.
           </Notice>
         )}
 
         {configured && (
           <>
-            <div role="tablist" aria-label="Stack views" className="flex gap-1 overflow-x-auto border-b border-border">
-              {TABS.map((t) => (
-                <button
-                  key={t.id}
-                  role="tab"
-                  type="button"
-                  id={`stack-tab-${t.id}`}
-                  aria-selected={tab === t.id}
-                  aria-controls="stack-tabpanel"
-                  onClick={() => setTab(t.id)}
-                  className={`-mb-px flex items-center gap-2 rounded-t-md border-b-2 px-3 py-2 text-sm whitespace-nowrap ${
-                    tab === t.id ? "border-accent font-medium" : "border-transparent text-muted hover:text-text"
-                  }`}
-                >
-                  {t.label}
-                  {t.id === "services" && down > 0 && <Badge tone="danger">{down} not running</Badge>}
-                  {t.id === "deployments" && inProgress && <Badge tone="accent">running</Badge>}
-                </button>
-              ))}
-            </div>
+            <Segmented items={tabItems} value={tab} onChange={setTab} label="Stack views" idPrefix="stack-tab" controls="stack-tabpanel" />
 
             <div role="tabpanel" id="stack-tabpanel" aria-labelledby={`stack-tab-${tab}`}>
               {tab === "services" && (

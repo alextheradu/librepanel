@@ -32,7 +32,7 @@ export function RedeployButton({
         disabled={!configured}
         title={configured ? undefined : "Set DOKPLOY_URL, DOKPLOY_API_KEY and DOKPLOY_COMPOSE_ID on the panel to enable this"}
       >
-        <Rocket className="size-4" aria-hidden />
+        <Rocket aria-hidden />
         {label}
       </Button>
       <ConfirmDialog
@@ -49,13 +49,13 @@ export function RedeployButton({
         <p>
           Dokploy runs the compose stack again with the saved compose file and environment (<span className="font-mono">docker compose up</span>).
         </p>
-        <ul className="list-disc space-y-1 pl-5 text-muted">
+        <ul className="list-disc space-y-1.5 pl-5 text-[13px] text-muted">
           <li>Services whose environment or compose definition changed are recreated. LibreChat is briefly unavailable if it is one of them.</li>
           <li>This panel is rebuilt from its repository and restarts. Reload the page after a minute or two.</li>
           <li>Services that did not change keep running. A librechat.yaml edit is not picked up this way: restart the librechat service instead (Stack, Services).</li>
           <li>A broken compose file or env value can stop a service from starting.</li>
         </ul>
-        <p className="text-muted">
+        <p className="text-[13px] text-muted">
           Reason: <span className="text-text">{reason}</span>
         </p>
       </ConfirmDialog>

@@ -7,7 +7,7 @@ A custom admin panel for a self-hosted [LibreChat](https://www.librechat.ai) ins
 - **Usage**: spend per user, per model and per day from LibreChat's transaction log.
 - **Chats**: read-only view of every conversation, with search and per-user filter. Views are logged.
 - **Models**: add and remove models on custom endpoints, picking from the provider's own model list.
-- **Settings**: forms for balance, registration, interface, rate limits, MCP servers and model specs in `librechat.yaml`.
+- **Settings**: forms for balance, registration, interface, rate limits, web search, MCP servers and model specs in `librechat.yaml`.
 - **Config file**: the raw `librechat.yaml` editor. Validated before every save, with a backup of the previous version.
 - **Sign-in settings**: Google, GitHub and Discord OAuth and registration switches, stored as env vars in Dokploy.
 - **Stack**: container states, restart/stop/start per service, logs, deployments, every environment variable, and the compose file itself.
@@ -167,6 +167,7 @@ Both pages are forms over `librechat.yaml`. They edit the file through its synta
 
 - **Models**: each custom endpoint with its models. "Add models" asks the provider for its model list (`GET <baseURL>/models` with the endpoint's key, resolved on the server from the panel's or the stack's environment; the key never reaches the browser) and lets you pick, or type an id by hand. For Vercel AI Gateway and OpenRouter the provider's prices can be copied into `tokenConfig`.
 - **Settings**: balance, registration (allowed email domains, social login buttons), interface switches, rate limits, MCP servers, model specs. Only keys that exist in LibreChat's schema are offered; the rest stay editable in the config file.
+- **Web search** (Settings → Web search): picks the search provider, the page reader and the reranker under `webSearch`. Keenable for search and page reading with no reranker needs no API key (its public endpoints are rate limited). Other providers read their keys from LibreChat's environment (`TAVILY_API_KEY`, `SERPER_API_KEY`, `FIRECRAWL_API_KEY`, `JINA_API_KEY`, `COHERE_API_KEY`, `SEARXNG_INSTANCE_URL`), so each variable has to be set in the stack's environment and listed under the `librechat` service in the compose file. Users only see the web search toggle when `interface.webSearch` is not `false` and `ENDPOINTS`, if set, includes `agents`; the form warns when either is in the way. Search queries and the addresses of pages being read go to the providers you choose.
 
 ### Config file
 

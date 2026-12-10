@@ -1,41 +1,87 @@
 @import "tailwindcss";
 
 /*
- * Colors are referenced by role everywhere, so light and dark swap in one place.
- * Both modes are chosen deliberately rather than inverted; the chart series
- * color is validated against each mode's surface.
+ * Design tokens. Everything is referenced by role, so light and dark swap in
+ * one place. The look follows macOS System Settings: a window background, white
+ * (or raised) grouped surfaces without outlines, hairline separators, filled
+ * controls. Each text color below is checked for 4.5:1 against the surfaces it
+ * is used on; `faint` is for decoration only.
  */
 :root {
   color-scheme: light;
-  --bg: #f5f5f6;
+  --bg: #f5f5f7;
   --surface: #ffffff;
-  --surface-2: #f0f0f2;
-  --border: #dfdfe3;
-  --text: #191919;
-  --muted: #666666;
-  --accent: #1b64be;
+  --surface-2: #f2f2f5;
+  --sidebar: #ececf0;
+  --elevated: #ffffff;
+  --fill: rgb(118 118 128 / 0.12);
+  --fill-strong: rgb(118 118 128 / 0.2);
+  --border: rgb(60 60 67 / 0.13);
+  --border-strong: rgb(60 60 67 / 0.24);
+  --text: #1d1d1f;
+  --muted: #66666b;
+  --faint: #8e8e93;
+  --accent: #0066cc;
+  --accent-fill: #0071e3;
   --accent-fg: #ffffff;
-  --danger: #c22f2c;
-  --warn: #8f5200;
-  --ok: #0b7a2a;
+  --danger: #d70015;
+  --danger-fill: #d70015;
+  --warn: #9a5700;
+  --ok: #1f7a35;
+  --switch-on: #34c759;
+  --seg-thumb: #ffffff;
   --series-1: #257de0;
+
+  /* Icon tiles: the same vivid set in both modes, as the system does it. */
+  --tile-blue: #0a7aff;
+  --tile-indigo: #5e5ce6;
+  --tile-purple: #a550d8;
+  --tile-pink: #f0365f;
+  --tile-red: #f2443a;
+  --tile-orange: #f58a07;
+  --tile-gold: #d99a00;
+  --tile-green: #2fb457;
+  --tile-teal: #22a3b8;
+  --tile-gray: #8a8a90;
+  --tile-graphite: #5f5f66;
+  --scrim: rgb(0 0 0 / 0.28);
+  --pop-shadow: 0 0 0 1px rgb(0 0 0 / 0.05), 0 18px 48px rgb(0 0 0 / 0.18), 0 3px 10px rgb(0 0 0 / 0.08);
+  --thumb-shadow: 0 1px 2px rgb(0 0 0 / 0.14), 0 0 0 0.5px rgb(0 0 0 / 0.06);
+  --toolbar: rgb(245 245 247 / 0.78);
+
+  --curve-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --curve-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --bg: #101010;
-    --surface: #191919;
-    --surface-2: #232323;
-    --border: #303030;
-    --text: #efefef;
-    --muted: #9c9c9c;
-    --accent: #338ced;
-    --accent-fg: #0a0f16;
-    --danger: #eb6263;
-    --warn: #dba13a;
-    --ok: #3fbf62;
+    --bg: #1c1c1e;
+    --surface: #2a2a2c;
+    --surface-2: #343437;
+    --sidebar: #232325;
+    --elevated: #2e2e30;
+    --fill: rgb(118 118 128 / 0.24);
+    --fill-strong: rgb(118 118 128 / 0.36);
+    --border: rgb(255 255 255 / 0.09);
+    --border-strong: rgb(255 255 255 / 0.18);
+    --text: #f5f5f7;
+    --muted: #a1a1a6;
+    --faint: #6e6e73;
+    --accent: #2997ff;
+    --accent-fill: #0071e3;
+    --accent-fg: #ffffff;
+    --danger: #ff6961;
+    --danger-fill: #d70015;
+    --warn: #ffb340;
+    --ok: #30d158;
+    --switch-on: #30d158;
+    --seg-thumb: #636368;
     --series-1: #338ced;
+    --scrim: rgb(0 0 0 / 0.5);
+    --pop-shadow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 18px 48px rgb(0 0 0 / 0.5), 0 3px 10px rgb(0 0 0 / 0.3);
+    --thumb-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 0 0 0.5px rgb(255 255 255 / 0.08);
+    --toolbar: rgb(28 28 30 / 0.76);
   }
 }
 
@@ -43,48 +89,246 @@
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
+  --color-sidebar: var(--sidebar);
+  --color-elevated: var(--elevated);
+  --color-fill: var(--fill);
+  --color-fill-strong: var(--fill-strong);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-text: var(--text);
   --color-muted: var(--muted);
+  --color-faint: var(--faint);
   --color-accent: var(--accent);
+  --color-accent-fill: var(--accent-fill);
   --color-accent-fg: var(--accent-fg);
   --color-danger: var(--danger);
+  --color-danger-fill: var(--danger-fill);
   --color-warn: var(--warn);
   --color-ok: var(--ok);
   --color-series-1: var(--series-1);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-rounded: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --shadow-pop: var(--pop-shadow);
+  --shadow-thumb: var(--thumb-shadow);
+  --ease-out: var(--curve-out);
+  --ease-in-out: var(--curve-in-out);
 }
 
-body {
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.5;
+@layer base {
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* A soft ring instead of a hard outline, as on macOS. */
+  :focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--accent-fill) 55%, transparent);
+    outline-offset: 1px;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--accent-fill) 28%, transparent);
+  }
+
+  /* Tailwind's reset zeroes margins, which un-centers native dialogs. */
+  dialog {
+    margin: auto;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--accent-fill);
+  }
+
+  code,
+  kbd,
+  pre {
+    font-family: var(--font-mono);
+  }
 }
 
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+@layer components {
+  /*
+   * Sheets. A dialog fades and settles into place when it opens and leaves
+   * faster than it arrived. `allow-discrete` keeps it rendered while it exits.
+   */
+  dialog.sheet {
+    opacity: 0;
+    transform: scale(0.97);
+    transition:
+      opacity 140ms ease-out,
+      transform 140ms ease-out,
+      overlay 140ms allow-discrete,
+      display 140ms allow-discrete;
+  }
+
+  dialog.sheet[open] {
+    opacity: 1;
+    transform: none;
+    transition-duration: 220ms;
+    transition-timing-function: var(--curve-out);
+  }
+
+  @starting-style {
+    dialog.sheet[open] {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+
+  dialog.sheet::backdrop,
+  dialog.drawer::backdrop {
+    background: var(--scrim);
+    opacity: 0;
+    transition:
+      opacity 140ms ease-out,
+      overlay 140ms allow-discrete,
+      display 140ms allow-discrete;
+  }
+
+  dialog.sheet[open]::backdrop,
+  dialog.drawer[open]::backdrop {
+    opacity: 1;
+    transition-duration: 220ms;
+  }
+
+  @starting-style {
+    dialog.sheet[open]::backdrop,
+    dialog.drawer[open]::backdrop {
+      opacity: 0;
+    }
+  }
+
+  /* The navigation drawer on small screens: in from the left, out the same way. */
+  dialog.drawer {
+    margin: 0;
+    height: 100dvh;
+    max-height: none;
+    transform: translateX(-100%);
+    transition:
+      transform 200ms ease-out,
+      overlay 200ms allow-discrete,
+      display 200ms allow-discrete;
+  }
+
+  dialog.drawer[open] {
+    transform: none;
+    transition-duration: 320ms;
+    transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  @starting-style {
+    dialog.drawer[open] {
+      transform: translateX(-100%);
+    }
+  }
+
+  /* The command palette is opened from the keyboard many times a day: no motion. */
+  dialog.instant::backdrop {
+    background: var(--scrim);
+  }
+
+  /* Native select with the system chevron replaced by a quieter one. */
+  .select-chevron {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23808086' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 4.5 6 2l2.5 2.5M3.5 7.5 6 10l2.5-2.5'/%3E%3C/svg%3E");
+    background-position: right 0.55rem center;
+    background-repeat: no-repeat;
+    background-size: 12px 12px;
+  }
+
+  /* Toasts rise from the bottom edge and leave by fading. */
+  .toast {
+    transition:
+      opacity 200ms ease-out,
+      transform 320ms var(--curve-out);
+  }
+
+  @starting-style {
+    .toast {
+      opacity: 0;
+      transform: translateY(12px) scale(0.98);
+    }
+  }
 }
 
-/* Tailwind's reset zeroes margins, which un-centers native dialogs. */
-dialog {
-  margin: auto;
-}
-
-dialog::backdrop {
-  background: rgb(0 0 0 / 0.55);
-}
-
-.tabular {
+@utility tabular {
   font-variant-numeric: tabular-nums;
 }
 
+/* Rows of a grouped list, divided by hairlines that start where the text does. */
+@utility inset-rows {
+  & > * + * {
+    position: relative;
+  }
+  & > * + *::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 1rem;
+    height: 1px;
+    background: var(--border);
+  }
+}
+
+/* Pressable things answer on pointer-down. */
+@utility pressable {
+  transition:
+    transform 120ms ease-out,
+    background-color 150ms ease,
+    color 150ms ease,
+    opacity 150ms ease;
+  &:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+}
+
+/* A translucent bar that content scrolls under. */
+@utility material-bar {
+  background: var(--toolbar);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .material-bar {
+    background: var(--bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --border: var(--border-strong);
+  }
+}
+
+/* Reduced motion keeps the fades that explain a change and drops the movement. */
 @media (prefers-reduced-motion: reduce) {
-  * {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+  dialog.sheet,
+  dialog.sheet[open],
+  dialog.drawer,
+  dialog.drawer[open],
+  .toast {
+    transform: none !important;
+  }
+
+  .pressable:active {
+    transform: none !important;
+  }
+
+  .seg-thumb {
+    transition: none !important;
+  }
+
+  .animate-spin {
+    animation-duration: 1.6s !important;
   }
 }

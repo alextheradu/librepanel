@@ -25,6 +25,11 @@ type Item = {
 
 const OPEN_EVENT = "librepanel:open-palette";
 
+/** A key cap in the hint bar. */
+function Key({ children }: { children: React.ReactNode }) {
+  return <kbd className="grid h-[18px] min-w-[18px] place-items-center rounded bg-fill px-1 font-sans text-[11px] leading-none">{children}</kbd>;
+}
+
 /** Lets any page open the palette, e.g. a "find a user" quick action. */
 export function openCommandPalette() {
   window.dispatchEvent(new Event(OPEN_EVENT));
@@ -205,13 +210,12 @@ export function CommandPalette({
         if (e.target === dialogRef.current) close();
       }}
       aria-label="Command palette"
-      // Pinned near the top so the box does not jump as the result list grows and shrinks.
-      style={{ marginTop: "12vh" }}
-      className="w-[calc(100vw-2rem)] max-w-xl rounded-xl border border-border bg-surface p-0 text-text shadow-2xl"
+      // Pinned near the top so the box does not jump as the result list grows and shrinks. No transitions anywhere in here.
+      className="instant mt-[12vh] w-[calc(100vw-1.5rem)] max-w-xl overflow-hidden rounded-2xl bg-elevated p-0 text-text shadow-pop outline-none max-sm:mt-[6vh]"
     >
       {open && (
         <div onKeyDown={onKeyDown}>
-          <div className="flex items-center gap-2 border-b border-border px-3">
+          <div className="flex items-center gap-2.5 border-b border-border pr-4 pl-4">
             {scope ? (
               <button
                 type="button"
@@ -220,12 +224,13 @@ export function CommandPalette({
                   setSelected(0);
                 }}
                 aria-label="Back to all commands"
-                className="rounded p-1 text-muted hover:bg-surface-2"
+                title="Back to all commands"
+                className="-ml-1.5 grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-fill hover:text-text"
               >
-                <ArrowLeft className="size-4" />
+                <ArrowLeft className="size-[18px]" aria-hidden />
               </button>
             ) : (
-              <Search className="size-4 text-muted" aria-hidden />
+              <Search className="size-[18px] shrink-0 text-muted" aria-hidden />
             )}
             <input
               autoFocus
@@ -234,56 +239,60 @@ export function CommandPalette({
                 setQuery(e.target.value);
                 setSelected(0);
               }}
-              placeholder={scope ? `What should happen to ${scope.email}?` : "Type a page, an action, or a user's name or email"}
+              placeholder={scope ? `What should happen to ${scope.email}?` : "Search pages, actions and users"}
               aria-label="Search commands and users"
               role="combobox"
               aria-expanded
               aria-controls="palette-list"
               aria-activedescendant={index >= 0 ? `palette-item-${index}` : undefined}
-              // The field is always focused while the palette is open, so the global focus ring adds nothing.
-              style={{ outline: "none" }}
-              className="h-12 w-full bg-transparent text-sm placeholder:text-muted"
+              // The field is always focused while the palette is open, so a focus ring would add nothing.
+              className="h-14 min-w-0 flex-1 bg-transparent text-[17px] tracking-[-0.01em] text-ellipsis outline-none placeholder:text-muted"
               spellCheck={false}
               autoComplete="off"
             />
           </div>
-          <div ref={listRef} id="palette-list" role="listbox" className="max-h-[50vh] overflow-y-auto p-1.5">
+          <div ref={listRef} id="palette-list" role="listbox" className="max-h-[min(52dvh,26rem)] scroll-py-1.5 overflow-y-auto p-1.5">
             {!visible.length && (
-              <p className="px-3 py-6 text-center text-sm text-muted">
+              <p className="px-3 py-8 text-center text-sm text-muted">
                 {searchUsers && !found ? "Searching users…" : "Nothing matches. Try a user's email, or words like balance, ban, restart."}
               </p>
             )}
             {visible.map((item, i) => {
               const header = item.group !== lastGroup ? item.group : null;
               lastGroup = item.group;
+              const active = i === index;
               return (
                 <div key={item.id}>
-                  {header && <p className="px-2.5 pt-2 pb-1 text-[11px] font-medium tracking-wide text-muted uppercase">{header}</p>}
+                  {header && <p className="truncate px-2.5 pt-2.5 pb-1 text-xs font-medium text-muted">{header}</p>}
                   <button
                     type="button"
                     role="option"
                     id={`palette-item-${i}`}
                     data-index={i}
-                    aria-selected={i === index}
-                    onMouseMove={() => i !== index && setSelected(i)}
+                    aria-selected={active}
+                    onMouseMove={() => !active && setSelected(i)}
                     onClick={() => runItem(item)}
-                    className={`flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-2 text-left text-sm ${
-                      i === index ? "bg-surface-2" : ""
-                    } ${item.danger ? "text-danger" : ""}`}
+                    className={`flex min-h-9 w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm pointer-coarse:min-h-11 ${
+                      active ? "bg-accent-fill text-accent-fg" : item.danger ? "text-danger" : ""
+                    }`}
                   >
                     <span className="truncate">{item.label}</span>
-                    <span className="flex shrink-0 items-center gap-2 text-xs text-muted">
-                      {item.hint}
-                      {i === index && <CornerDownLeft className="size-3.5" aria-hidden />}
+                    <span className={`flex min-w-0 shrink items-center gap-2 text-[13px] ${active ? "text-accent-fg" : "text-muted"}`}>
+                      {item.hint && <span className="truncate">{item.hint}</span>}
+                      {active && <CornerDownLeft className="size-3.5 shrink-0" aria-hidden />}
                     </span>
                   </button>
                 </div>
               );
             })}
           </div>
-          <div className="flex justify-between border-t border-border px-3 py-2 text-[11px] text-muted">
-            <span>↑ ↓ to move · Enter to choose · Esc to close</span>
-            <span>{scope ? "Backspace to go back" : "Type 2+ letters to find a user"}</span>
+          <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-2.5 text-xs text-muted">
+            <span className="flex items-center gap-3 max-sm:hidden pointer-coarse:hidden">
+              <span className="flex items-center gap-1"><Key>↑</Key><Key>↓</Key> Move</span>
+              <span className="flex items-center gap-1"><Key>↵</Key> Choose</span>
+              <span className="flex items-center gap-1"><Key>esc</Key> Close</span>
+            </span>
+            <span className="truncate">{scope ? "Backspace to go back" : "Type 2+ letters to find a user"}</span>
           </div>
         </div>
       )}

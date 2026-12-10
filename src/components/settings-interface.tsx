@@ -1,13 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { INTERFACE_FIELDS, interfaceValue, readInterface, setInterfaceValues, type InterfaceField } from "@/lib/config-schema";
 import type { Propose } from "./config-save";
 import { FormActions, Toggle } from "./settings-shared";
-import { Card, Field, Input, Select } from "./ui";
+import { Card, EmptyState, Input, Row, SearchInput, Select, Textarea } from "./ui";
 
 const GROUPS = [...new Set(INTERFACE_FIELDS.map((f) => f.group))];
 const UNSET = "__unset__";
+
+/** A `Toggle` padded to line up with the `Row`s around it. */
+const TOGGLE_ROW = "flex min-h-11 flex-col justify-center px-4 py-0.5";
+
+const Edited = () => <span className="ml-2 text-xs font-medium text-warn">Edited</span>;
 
 /** Text shown in an input for a value from the file. */
 const asText = (value: unknown): string =>
@@ -18,6 +23,7 @@ export function InterfaceSettings({ text, propose }: { text: string; propose: Pr
   /** Only what the admin touched, by dotted path; `undefined` means "remove the key". */
   const [edits, setEdits] = useState<Record<string, unknown>>({});
   const [filter, setFilter] = useState("");
+  const idBase = useId();
 
   const edit = (field: InterfaceField, value: unknown) =>
     setEdits((prev) => {
@@ -56,26 +62,7 @@ export function InterfaceSettings({ text, propose }: { text: string; propose: Pr
   const control = (field: InterfaceField) => {
     const touched = field.path in edits;
     const value = touched ? edits[field.path] : interfaceValue(section, field);
-
-    if (field.kind === "boolean") {
-      return (
-        <Toggle
-          key={field.path}
-          checked={value === true}
-          onChange={(v) => edit(field, v)}
-          label={field.label}
-          hint={
-            <>
-              <code className="font-mono">{field.path}</code>
-              {field.hint ? ` · ${field.hint}` : ""}
-            </>
-          }
-          changed={touched}
-        />
-      );
-    }
-
-    const label = touched ? `${field.label} (changed)` : field.label;
+    const id = `${idBase}-${field.path}`;
     const hint = (
       <>
         <code className="font-mono">{field.path}</code>
@@ -83,12 +70,27 @@ export function InterfaceSettings({ text, propose }: { text: string; propose: Pr
       </>
     );
 
+    if (field.kind === "boolean") {
+      return (
+        <div key={field.path} className={TOGGLE_ROW}>
+          <Toggle checked={value === true} onChange={(v) => edit(field, v)} label={field.label} hint={hint} changed={touched} />
+        </div>
+      );
+    }
+
+    const label = (
+      <>
+        {field.label}
+        {touched && <Edited />}
+      </>
+    );
+
     if (field.kind === "enum") {
       const options = field.options ?? [];
       const selected = options.findIndex((o) => o.value === value);
       return (
-        <Field key={field.path} label={label} hint={hint}>
-          {(id) => (
+        <Row key={field.path} htmlFor={id} label={label} hint={hint}>
+          <div className="w-72 sm:w-80">
             <Select
               id={id}
               value={selected === -1 ? UNSET : String(selected)}
@@ -101,19 +103,19 @@ export function InterfaceSettings({ text, propose }: { text: string; propose: Pr
                 </option>
               ))}
             </Select>
-          )}
-        </Field>
+          </div>
+        </Row>
       );
     }
 
     if (field.kind === "number") {
       return (
-        <Field key={field.path} label={label} hint={hint}>
-          {(id) => (
+        <Row key={field.path} htmlFor={id} label={label} hint={hint}>
+          <div className="w-28">
             <Input
               id={id}
               inputMode="numeric"
-              className="max-w-40"
+              className="text-right tabular"
               value={asText(value)}
               placeholder={field.default === undefined ? "Not set" : undefined}
               onChange={(e) => {
@@ -121,70 +123,69 @@ export function InterfaceSettings({ text, propose }: { text: string; propose: Pr
                 edit(field, raw === "" ? undefined : Number.isFinite(Number(raw)) ? Number(raw) : raw);
               }}
             />
-          )}
-        </Field>
+          </div>
+        </Row>
       );
     }
 
     if (field.kind === "textarea") {
+      // Long text does not fit beside its label, so this row stacks.
       return (
-        <div key={field.path} className="sm:col-span-2">
-          <Field label={label} hint={hint}>
-            {(id) => (
-              <textarea
-                id={id}
-                rows={5}
-                value={asText(value)}
-                onChange={(e) => edit(field, e.target.value === "" ? undefined : e.target.value)}
-                className="w-full rounded-md border border-border bg-surface px-2.5 py-2 text-sm placeholder:text-muted"
-                placeholder="Not set"
-              />
-            )}
-          </Field>
+        <div key={field.path} className="px-4 py-2.5">
+          <label htmlFor={id} className="block text-sm">
+            {label}
+          </label>
+          <p className="mt-0.5 text-xs text-muted">{hint}</p>
+          <Textarea
+            id={id}
+            rows={5}
+            value={asText(value)}
+            onChange={(e) => edit(field, e.target.value === "" ? undefined : e.target.value)}
+            className="mt-2"
+            placeholder="Not set"
+          />
         </div>
       );
     }
 
     return (
-      <Field key={field.path} label={label} hint={hint}>
-        {(id) => (
+      <Row key={field.path} htmlFor={id} label={label} hint={hint}>
+        <div className="w-72 sm:w-80">
           <Input id={id} value={asText(value)} placeholder="Not set" onChange={(e) => edit(field, e.target.value === "" ? undefined : e.target.value)} />
-        )}
-      </Field>
+        </div>
+      </Row>
     );
   };
 
   const shownGroups = GROUPS.map((group) => ({ group, fields: INTERFACE_FIELDS.filter((f) => f.group === group && visible(f)) })).filter((g) => g.fields.length);
 
   return (
-    <Card
-      flush
-      title="Interface"
-      description="What users see and may do in LibreChat. Switches show what LibreChat does today, including its defaults for keys the file does not set."
-      actions={
-        <div className="w-48">
-          <Input type="search" aria-label="Filter settings" placeholder="Filter settings" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        </div>
-      }
-    >
-      <div className="divide-y divide-border">
-        {shownGroups.map(({ group, fields }) => {
-          const toggles = fields.filter((f) => f.kind === "boolean");
-          const others = fields.filter((f) => f.kind !== "boolean");
-          return (
-            <section key={group} className="p-4">
-              <h3 className="mb-2 text-sm font-medium">{group}</h3>
-              {toggles.length > 0 && <div className="grid gap-x-6 sm:grid-cols-2">{toggles.map(control)}</div>}
-              {others.length > 0 && <div className={`grid gap-4 sm:grid-cols-2 ${toggles.length ? "mt-3" : ""}`}>{others.map(control)}</div>}
-            </section>
-          );
-        })}
-        {!shownGroups.length && <p className="p-4 text-sm text-muted">No setting matches &quot;{filter}&quot;.</p>}
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 px-1">
+        <p className="min-w-0 flex-1 basis-64 text-[13px] text-muted">
+          What users see and may do in LibreChat. Switches show what LibreChat does today, including its defaults for keys the file does not set.
+        </p>
+        <SearchInput className="w-full sm:w-56" aria-label="Filter settings" placeholder="Filter settings" value={filter} onChange={(e) => setFilter(e.target.value)} />
       </div>
-      <p className="border-t border-border px-4 py-2 text-xs text-muted">
+
+      {shownGroups.map(({ group, fields }) => (
+        <Card key={group} flush title={group}>
+          <div className="inset-rows">{fields.map(control)}</div>
+        </Card>
+      ))}
+      {!shownGroups.length && (
+        <Card flush>
+          <EmptyState title={`No setting matches "${filter.trim()}"`}>Try part of a label or a key name, such as bookmarks.</EmptyState>
+        </Card>
+      )}
+
+      <p className="px-1 text-xs text-muted">
         Permission switches (prompts, agents, sharing…) seed LibreChat&apos;s role permissions at startup. Other keys of the <code className="font-mono">interface</code> section stay as they are in the file.
       </p>
-      <FormActions dirty={dirty} invalid={invalid} onReset={() => setEdits({})} onReview={() => next !== null && propose(() => next, "interface settings")} />
-    </Card>
+
+      <div className={`rounded-xl [&>div]:border-t-0 ${dirty ? "sticky bottom-4 z-20 bg-elevated shadow-pop" : "bg-surface"}`}>
+        <FormActions dirty={dirty} invalid={invalid} onReset={() => setEdits({})} onReview={() => next !== null && propose(() => next, "interface settings")} />
+      </div>
+    </div>
   );
 }

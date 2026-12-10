@@ -1,11 +1,30 @@
 "use client";
 
-import { Ban, DollarSign, KeyRound, LogOut, Plus, Undo2 } from "lucide-react";
+import { Ban, DollarSign, KeyRound, LogOut, Plus, ShieldCheck, Undo2, Users } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useMe } from "@/components/shell";
 import { useToast } from "@/components/toast";
-import { Badge, Button, Card, ConfirmDialog, Field, Input, Notice, PageHeader, Select, Spinner, Table, Td, Th } from "@/components/ui";
+import {
+  Badge,
+  Button,
+  ButtonLink,
+  Card,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  IconButton,
+  Input,
+  Notice,
+  PageHeader,
+  SearchInput,
+  Segmented,
+  Select,
+  Spinner,
+  Table,
+  Td,
+  Th,
+} from "@/components/ui";
 import { useUserActions, type ActionUser } from "@/components/user-actions";
 import { api, formatDate, useApi } from "@/lib/client";
 import { formatCredits, formatUsd } from "@/lib/money";
@@ -37,27 +56,22 @@ const PAGE_SIZE = 50;
 
 const BULK_LABEL: Record<BulkAction, string> = {
   adjustBalance: "Add balance",
-  ban: "Ban",
-  unban: "Lift bans",
   signout: "Sign out",
+  unban: "Lift bans",
+  ban: "Ban",
 };
 
-function IconButton({ label, onClick, danger, children }: { label: string; onClick: () => void; danger?: boolean; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      title={label}
-      className={`rounded p-1.5 text-muted hover:bg-surface-2 ${danger ? "hover:text-danger" : "hover:text-text"}`}
-    >
-      {children}
-    </button>
-  );
-}
+const TABS = [
+  { id: "users", label: "All users" },
+  { id: "bans", label: "Bans" },
+] as const;
 
 function banUntil(expiresAt: number | null) {
   return expiresAt ? `until ${formatDate(new Date(expiresAt).toISOString(), true)}` : "until lifted";
+}
+
+function roleLabel(role: string) {
+  return role === "ADMIN" ? "Admin" : role === "USER" ? "User" : role;
 }
 
 function BansCard() {
@@ -66,32 +80,53 @@ function BansCard() {
   const [lifting, setLifting] = useState<BanEntry | null>(null);
 
   return (
-    <Card
-      flush
-      title="Active bans"
-      description="Bans set here and the ones LibreChat sets by itself for abuse, including IP addresses."
-    >
-      {error && <div className="p-4"><Notice tone="danger" title="Could not load bans">{error}</Notice></div>}
+    <Card flush title="Active bans" description="Bans set here and the ones LibreChat sets by itself for abuse, including IP addresses.">
+      {error && (
+        <div className="p-4">
+          <Notice tone="danger" title="Could not load bans">
+            {error}
+          </Notice>
+        </div>
+      )}
       {loading && !data && <Spinner />}
-      {data && !data.bans.length && <p className="p-4 text-sm text-muted">Nobody is banned.</p>}
+      {data && !data.bans.length && (
+        <EmptyState icon={ShieldCheck} title="Nobody is banned">
+          Accounts and IP addresses show up here while a ban on them is active.
+        </EmptyState>
+      )}
       {data && data.bans.length > 0 && (
-        <Table head={<><Th>Who</Th><Th>Set by</Th><Th>Ends</Th><Th align="right">Action</Th></>}>
+        <Table
+          head={
+            <>
+              <Th>Who</Th>
+              <Th>Set by</Th>
+              <Th>Ends</Th>
+              <Th align="right">
+                <span className="sr-only">Actions</span>
+              </Th>
+            </>
+          }
+        >
           {data.bans.map((b) => (
             <tr key={b.key}>
               <Td>
                 {b.userId && b.email ? (
-                  <Link href={`/users/${b.userId}`} className="font-medium hover:underline">{b.name || b.email}</Link>
+                  <Link href={`/users/${b.userId}`} className="font-medium hover:text-accent">
+                    {b.name || b.email}
+                  </Link>
                 ) : (
-                  <span className="font-mono text-xs">{b.key}</span>
+                  <span className="font-mono text-[13px]">{b.key}</span>
                 )}
-                <div className="text-xs text-muted">{b.email ?? (b.kind === "ip" ? "IP address" : "Account no longer exists")}</div>
+                <div className="text-[13px] text-muted">{b.email ?? (b.kind === "ip" ? "IP address" : "Account no longer exists")}</div>
               </Td>
-              <Td className="text-xs text-muted">{b.source === "librepanel" ? "This panel" : `LibreChat (${b.source ?? "violation"})`}</Td>
-              <Td className="text-xs whitespace-nowrap text-muted">{banUntil(b.expiresAt)}</Td>
+              <Td className="text-[13px] whitespace-nowrap text-muted">{b.source === "librepanel" ? "This panel" : `LibreChat (${b.source ?? "violation"})`}</Td>
+              <Td className="tabular text-[13px] whitespace-nowrap text-muted">{banUntil(b.expiresAt)}</Td>
               <Td align="right">
-                <Button size="sm" onClick={() => setLifting(b)}>
-                  <Undo2 className="size-3.5" aria-hidden /> Lift
-                </Button>
+                <div className="flex justify-end">
+                  <IconButton label={`Lift ban on ${b.email ?? b.key}`} onClick={() => setLifting(b)}>
+                    <Undo2 aria-hidden />
+                  </IconButton>
+                </div>
               </Td>
             </tr>
           ))}
@@ -109,7 +144,7 @@ function BansCard() {
         }}
       >
         <p>
-          <span className="font-medium">{lifting?.email ?? lifting?.key}</span> can use LibreChat again right away.
+          <span className="font-medium break-words">{lifting?.email ?? lifting?.key}</span> can use LibreChat again right away.
         </p>
       </ConfirmDialog>
     </Card>
@@ -167,162 +202,186 @@ export default function UsersPage() {
     <>
       <PageHeader
         title="Users"
-        description="LibreChat accounts, their balances and access. Click a user for everything about them."
+        description="LibreChat accounts, their balances and access."
         actions={
           <Button variant="primary" onClick={() => actions.open({ type: "create" })}>
-            <Plus className="size-4" aria-hidden /> New user
+            <Plus aria-hidden /> New user
           </Button>
         }
       />
 
-      <div className="mb-4 flex gap-1 border-b border-border" role="tablist">
-        {(["users", "bans"] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            role="tab"
-            aria-selected={tab === t}
-            onClick={() => setTab(t)}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === t ? "border-accent font-medium" : "border-transparent text-muted hover:text-text"}`}
-          >
-            {t === "users" ? "All users" : "Bans"}
-          </button>
-        ))}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <Segmented items={TABS} value={tab} onChange={setTab} label="Users and bans" idPrefix="users-tab" controls="users-panel" />
+        {tab === "users" && (
+          <SearchInput
+            className="w-72 max-sm:w-full"
+            placeholder="Search email, name, username"
+            aria-label="Search users"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+          />
+        )}
       </div>
 
-      {tab === "bans" && <BansCard />}
+      <div id="users-panel" role="tabpanel" aria-labelledby={`users-tab-${tab}`} className="space-y-4">
+        {tab === "bans" && <BansCard />}
 
-      {tab === "users" && data?.balanceEnabled === false && (
-        <div className="mb-4">
-          <Notice tone="warn" title="Balances are not enforced" action={<Link href="/settings" className="text-sm underline">Open settings</Link>}>
+        {tab === "users" && data?.balanceEnabled === false && (
+          <Notice
+            tone="warn"
+            title="Balances are not enforced"
+            action={
+              <ButtonLink href="/settings" variant="plain" size="sm">
+                Open settings
+              </ButtonLink>
+            }
+          >
             Turn on balance in Settings for the balances below to limit usage.
           </Notice>
-        </div>
-      )}
+        )}
 
-      {tab === "users" && (
-        <Card
-          flush
-          title={data ? `${data.total} user${data.total === 1 ? "" : "s"}` : "Users"}
-          actions={
-            <div className="w-72 max-w-full">
-              <Input
-                type="search"
-                placeholder="Search email, name, username"
-                aria-label="Search users"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-              />
-            </div>
-          }
-        >
-          {selected.size > 0 && (
-            <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface-2 px-4 py-2 text-sm">
-              <span className="font-medium">{selected.size} selected</span>
-              {(Object.keys(BULK_LABEL) as BulkAction[]).map((a) => (
-                <Button key={a} size="sm" onClick={() => setBulk(a)}>{BULK_LABEL[a]}</Button>
-              ))}
-              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Clear</Button>
-            </div>
-          )}
-          {error && <div className="p-4"><Notice tone="danger" title="Could not load users">{error}</Notice></div>}
-          {loading && !data && <Spinner />}
-          {data && (
-            <Table
-              head={
-                <>
-                  <th scope="col" className="w-10 px-4 py-2 text-left">
-                    <input type="checkbox" aria-label="Select all users on this page" checked={allOnPage} onChange={togglePage} />
-                  </th>
-                  <Th>User</Th>
-                  <Th>Role</Th>
-                  <Th>Sign-in</Th>
-                  <Th align="right">Balance</Th>
-                  <Th>Created</Th>
-                  <Th align="right">Actions</Th>
-                </>
-              }
-            >
-              {data.users.map((u) => {
-                const isSelf = u.id === me?.id;
-                return (
-                  <tr key={u.id} className={`${loading ? "opacity-60" : ""} ${selected.has(u.id) ? "bg-surface-2/60" : ""}`}>
-                    <td className="w-10 px-4 py-2.5">
-                      <input type="checkbox" aria-label={`Select ${u.email}`} checked={selected.has(u.id)} onChange={() => toggle(u.id)} />
-                    </td>
-                    <Td>
-                      <Link href={`/users/${u.id}`} className="font-medium hover:underline">
-                        {u.name || u.username || "(no name)"}
-                      </Link>{" "}
-                      {isSelf && <span className="text-xs text-muted">(you)</span>}
-                      <div className="text-xs text-muted">{u.email}</div>
-                      {u.ban?.active && (
-                        <div className="mt-1">
-                          <Badge tone="danger">
-                            <Ban className="size-3" aria-hidden />
-                            Banned {banUntil(u.ban.expiresAt)}
-                          </Badge>
-                        </div>
-                      )}
-                    </Td>
-                    <Td>
-                      <Badge tone={u.role === "ADMIN" ? "accent" : "neutral"}>{u.role}</Badge>
-                    </Td>
-                    <Td className="text-xs text-muted">
-                      {u.provider}
-                      {u.twoFactorEnabled ? " · 2FA" : ""}
-                      {!u.emailVerified ? " · unverified" : ""}
-                    </Td>
-                    <Td align="right">{u.tokenCredits === null ? <span className="text-muted">none</span> : formatCredits(u.tokenCredits)}</Td>
-                    <Td className="text-xs whitespace-nowrap text-muted">{formatDate(u.createdAt)}</Td>
-                    <Td align="right">
-                      <div className="flex justify-end">
-                        <IconButton label={`Change balance of ${u.email}`} onClick={() => actions.open({ type: "balance", user: u })}>
-                          <DollarSign className="size-4" />
-                        </IconButton>
-                        <IconButton label={`Reset password for ${u.email}`} onClick={() => actions.open({ type: "password", user: u })}>
-                          <KeyRound className="size-4" />
-                        </IconButton>
-                        <IconButton label={`Sign ${u.email} out everywhere`} onClick={() => actions.open({ type: "signout", user: u })}>
-                          <LogOut className="size-4" />
-                        </IconButton>
-                        {!isSelf &&
-                          (u.ban?.active ? (
-                            <IconButton label={`Lift ban on ${u.email}`} onClick={() => actions.open({ type: "unban", user: u })}>
-                              <Undo2 className="size-4" />
-                            </IconButton>
-                          ) : (
-                            <IconButton label={`Ban ${u.email}`} danger onClick={() => actions.open({ type: "ban", user: u })}>
-                              <Ban className="size-4" />
-                            </IconButton>
-                          ))}
-                      </div>
-                    </Td>
-                  </tr>
-                );
-              })}
-              {!data.users.length && (
-                <tr>
-                  <td colSpan={7} className="px-4 py-6 text-sm text-muted">
-                    {search ? `No users match "${search}".` : "No users yet."}
-                  </td>
-                </tr>
-              )}
-            </Table>
-          )}
-          {data && data.total > PAGE_SIZE && (
-            <div className="flex items-center justify-between border-t border-border px-4 py-2 text-xs text-muted">
-              <span>
-                {skip + 1}–{Math.min(skip + PAGE_SIZE, data.total)} of {data.total}
-              </span>
-              <div className="flex gap-2">
-                <Button size="sm" disabled={skip === 0} onClick={() => setSkip(Math.max(0, skip - PAGE_SIZE))}>Previous</Button>
-                <Button size="sm" disabled={skip + PAGE_SIZE >= data.total} onClick={() => setSkip(skip + PAGE_SIZE)}>Next</Button>
+        {tab === "users" && (
+          <Card flush>
+            {selected.size > 0 && (
+              <div
+                role="toolbar"
+                aria-label="Actions for the selected users"
+                className="flex flex-wrap items-center gap-x-1 gap-y-1 border-b border-border bg-fill/50 py-1.5 pr-2 pl-4"
+              >
+                <span className="tabular mr-2 text-[13px] font-medium">{selected.size} selected</span>
+                {(Object.keys(BULK_LABEL) as BulkAction[]).map((a) => (
+                  <Button key={a} size="sm" variant="plain" className={a === "ban" ? "text-danger!" : ""} onClick={() => setBulk(a)}>
+                    {BULK_LABEL[a]}
+                  </Button>
+                ))}
+                <Button size="sm" variant="ghost" className="ml-auto text-muted!" onClick={() => setSelected(new Set())}>
+                  Clear
+                </Button>
               </div>
-            </div>
-          )}
-        </Card>
-      )}
+            )}
+            {error && (
+              <div className="p-4">
+                <Notice tone="danger" title="Could not load users">
+                  {error}
+                </Notice>
+              </div>
+            )}
+            {loading && !data && <Spinner />}
+            {data && !data.users.length && (
+              <EmptyState icon={Users} title={search ? `No users match "${search}"` : "No users yet"}>
+                {search ? "Search looks at email, name and username." : "Accounts appear here when someone signs up in LibreChat or you create one."}
+              </EmptyState>
+            )}
+            {data && data.users.length > 0 && (
+              <Table
+                head={
+                  <>
+                    <th scope="col" className="w-10 py-2 pr-1 pl-4 text-left">
+                      <input type="checkbox" className="block" aria-label="Select all users on this page" checked={allOnPage} onChange={togglePage} />
+                    </th>
+                    <Th>User</Th>
+                    <Th>Role</Th>
+                    <Th>Status</Th>
+                    <Th>Sign-in</Th>
+                    <Th align="right">Balance</Th>
+                    <Th>Created</Th>
+                    <Th align="right">
+                      <span className="sr-only">Actions</span>
+                    </Th>
+                  </>
+                }
+              >
+                {data.users.map((u) => {
+                  const isSelf = u.id === me?.id;
+                  return (
+                    <tr key={u.id} className={`${loading ? "opacity-60" : ""} ${selected.has(u.id) ? "bg-accent/8" : ""}`}>
+                      <td className="w-10 py-2.5 pr-1 pl-4">
+                        <input type="checkbox" className="block" aria-label={`Select ${u.email}`} checked={selected.has(u.id)} onChange={() => toggle(u.id)} />
+                      </td>
+                      <Td className="max-w-72">
+                        <div className="flex items-center gap-1.5">
+                          <Link href={`/users/${u.id}`} className="truncate font-medium hover:text-accent">
+                            {u.name || u.username || "(no name)"}
+                          </Link>
+                          {isSelf && <Badge>You</Badge>}
+                        </div>
+                        <div className="truncate text-[13px] text-muted">{u.email}</div>
+                      </Td>
+                      <Td>
+                        <Badge tone={u.role === "ADMIN" ? "accent" : "neutral"}>{roleLabel(u.role)}</Badge>
+                      </Td>
+                      <Td>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {u.ban?.active ? (
+                            <Badge tone="danger">
+                              <Ban className="size-3" aria-hidden />
+                              Banned {banUntil(u.ban.expiresAt)}
+                            </Badge>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap">
+                              <span aria-hidden className="size-1.5 rounded-full bg-ok" />
+                              Active
+                            </span>
+                          )}
+                          {!u.emailVerified && <Badge tone="warn">Unverified</Badge>}
+                        </div>
+                      </Td>
+                      <Td className="text-[13px] whitespace-nowrap text-muted">
+                        {u.provider}
+                        {u.twoFactorEnabled ? " · 2FA" : ""}
+                      </Td>
+                      <Td align="right">{u.tokenCredits === null ? <span className="text-muted">None</span> : formatCredits(u.tokenCredits)}</Td>
+                      <Td className="tabular text-[13px] whitespace-nowrap text-muted">{formatDate(u.createdAt)}</Td>
+                      <Td align="right" className="py-1.5!">
+                        <div className="flex justify-end">
+                          <IconButton label={`Change balance of ${u.email}`} onClick={() => actions.open({ type: "balance", user: u })}>
+                            <DollarSign aria-hidden />
+                          </IconButton>
+                          <IconButton label={`Reset password for ${u.email}`} onClick={() => actions.open({ type: "password", user: u })}>
+                            <KeyRound aria-hidden />
+                          </IconButton>
+                          <IconButton label={`Sign ${u.email} out everywhere`} onClick={() => actions.open({ type: "signout", user: u })}>
+                            <LogOut aria-hidden />
+                          </IconButton>
+                          {!isSelf &&
+                            (u.ban?.active ? (
+                              <IconButton label={`Lift ban on ${u.email}`} onClick={() => actions.open({ type: "unban", user: u })}>
+                                <Undo2 aria-hidden />
+                              </IconButton>
+                            ) : (
+                              <IconButton label={`Ban ${u.email}`} onClick={() => actions.open({ type: "ban", user: u })}>
+                                <Ban aria-hidden />
+                              </IconButton>
+                            ))}
+                        </div>
+                      </Td>
+                    </tr>
+                  );
+                })}
+              </Table>
+            )}
+            {data && data.users.length > 0 && (
+              <div className="flex min-h-10 items-center justify-between gap-3 border-t border-border px-4 py-1.5 text-xs text-muted">
+                <span className="tabular">
+                  {data.total > PAGE_SIZE
+                    ? `${skip + 1}–${Math.min(skip + PAGE_SIZE, data.total)} of ${data.total} users`
+                    : `${data.total} user${data.total === 1 ? "" : "s"}`}
+                </span>
+                {data.total > PAGE_SIZE && (
+                  <div className="flex gap-2">
+                    <Button size="sm" disabled={skip === 0} onClick={() => setSkip(Math.max(0, skip - PAGE_SIZE))}>
+                      Previous
+                    </Button>
+                    <Button size="sm" disabled={skip + PAGE_SIZE >= data.total} onClick={() => setSkip(skip + PAGE_SIZE)}>
+                      Next
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+          </Card>
+        )}
+      </div>
 
       <ConfirmDialog
         open={bulk !== null}
@@ -361,7 +420,9 @@ export default function UsersPage() {
               {(id) => <Input id={id} type="number" step="0.01" inputMode="decimal" value={bulkUsd} onChange={(e) => setBulkUsd(e.target.value)} />}
             </Field>
             {bulkAmountValid && (
-              <p className="text-muted">Total: {formatUsd(Math.abs(bulkAmount) * selected.size)} across {selected.size} users.</p>
+              <p className="tabular rounded-lg bg-fill px-3 py-2 text-[13px]">
+                Total: {formatUsd(Math.abs(bulkAmount) * selected.size)} across {selected.size} users.
+              </p>
             )}
           </>
         )}

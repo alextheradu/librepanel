@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { ListChecks, Pencil, Plus, Trash2 } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import {
   BUILTIN_ENDPOINTS,
@@ -15,7 +15,10 @@ import {
 } from "@/lib/config-schema";
 import type { Propose } from "./config-save";
 import { MoveButtons, Toggle } from "./settings-shared";
-import { Badge, Button, Card, ConfirmDialog, Field, Input, Modal, Table, Td, Th } from "./ui";
+import { Badge, Button, Card, ConfirmDialog, EmptyState, Field, IconButton, Input, Modal } from "./ui";
+
+/** A `Toggle` padded to line up with the rows around it. */
+const TOGGLE_ROW = "flex min-h-11 flex-col justify-center px-4 py-0.5";
 
 const EMPTY: ModelSpecForm = { name: "", label: "", description: "", default: false, group: "", endpoint: "", model: "" };
 
@@ -97,7 +100,9 @@ function SpecDialog({
         <Field label="Group (optional)" hint="Specs with the same group are shown together in the menu.">
           {(id) => <Input id={id} value={spec.group} onChange={(e) => set({ group: e.target.value })} className="max-w-xs" />}
         </Field>
-        <Toggle checked={spec.default} onChange={(v) => set({ default: v })} label="Default for new chats" hint="Only one spec can be the default; marking this one clears the flag on the others." />
+        <div className="border-t border-border pt-2">
+          <Toggle checked={spec.default} onChange={(v) => set({ default: v })} label="Default for new chats" hint="Only one spec can be the default; marking this one clears the flag on the others." />
+        </div>
         {errors.length > 0 && (
           <ul className="list-disc space-y-0.5 pl-5 text-xs text-danger">
             {errors.map((e) => (
@@ -124,56 +129,74 @@ export function ModelSpecSettings({ text, propose }: { text: string; propose: Pr
   const removingSpec = removing === null ? null : specs.list[removing];
 
   return (
-    <Card
-      flush
-      title="Model specs"
-      description="Named presets that appear in LibreChat's model menu, in this order. Each one pins an endpoint and a model; other preset options already in the file are kept."
-      actions={
-        <Button size="sm" onClick={() => setDialog({ index: null })}>
-          <Plus className="size-3.5" aria-hidden /> Add spec
-        </Button>
-      }
-    >
-      <div className="grid gap-x-6 border-b border-border px-4 py-2 sm:grid-cols-2">
-        <Toggle
-          checked={specs.enforce}
-          onChange={(enforce) => propose(() => setModelSpecFlags(text, { enforce }), enforce ? "enforce model specs" : "stop enforcing model specs")}
-          label="Enforce"
-          hint="Users can only chat through the specs below; the plain endpoint and model pickers are hidden."
-        />
-        <Toggle
-          checked={specs.prioritize}
-          onChange={(prioritize) => propose(() => setModelSpecFlags(text, { prioritize }), prioritize ? "prioritize model specs" : "stop prioritizing model specs")}
-          label="Prioritize"
-          hint="Model specs take priority over the default endpoint settings when both apply. On by default."
-        />
+    <>
+      <div className="space-y-6">
+        <Card
+          flush
+          title="Model specs"
+          description="Named presets that appear in LibreChat's model menu, in this order. Each one pins an endpoint and a model; other preset options already in the file are kept."
+          actions={
+            <Button size="sm" onClick={() => setDialog({ index: null })}>
+              <Plus aria-hidden /> Add spec
+            </Button>
+          }
+        >
+          {specs.list.length > 0 ? (
+            <ol className="inset-rows">
+              {specs.list.map((s, i) => (
+                <li key={`${s.name}-${i}`} className="flex min-h-11 items-center gap-3 py-2.5 pr-2.5 pl-4">
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                      <span className="font-medium">{s.label || "(no label)"}</span>
+                      <code className="font-mono text-xs text-muted">{s.name}</code>
+                      {s.default && <Badge tone="accent">Default</Badge>}
+                    </p>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
+                      {s.endpoint ? <span>{s.endpoint}</span> : <Badge tone="danger">No endpoint</Badge>}
+                      <span aria-hidden>·</span>
+                      {s.model ? <code className="font-mono break-all">{s.model}</code> : <span>no model set</span>}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center">
+                    <MoveButtons index={i} count={specs.list.length} label={s.label || s.name} onMove={(from, to) => propose(() => moveModelSpec(text, from, to), "reorder model specs")} />
+                    <IconButton label={`Edit ${s.name}`} onClick={() => setDialog({ index: i })}>
+                      <Pencil />
+                    </IconButton>
+                    <IconButton label={`Remove ${s.name}`} onClick={() => setRemoving(i)}>
+                      <Trash2 />
+                    </IconButton>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <EmptyState icon={ListChecks} title="No model specs yet">
+              Users pick from the endpoints and their models directly.
+            </EmptyState>
+          )}
+        </Card>
+
+        <Card flush title="How specs apply" description="Each switch opens the review step straight away.">
+          <div className="inset-rows">
+            <div className={TOGGLE_ROW}>
+              <Toggle
+                checked={specs.enforce}
+                onChange={(enforce) => propose(() => setModelSpecFlags(text, { enforce }), enforce ? "enforce model specs" : "stop enforcing model specs")}
+                label="Enforce"
+                hint="Users can only chat through the specs above; the plain endpoint and model pickers are hidden."
+              />
+            </div>
+            <div className={TOGGLE_ROW}>
+              <Toggle
+                checked={specs.prioritize}
+                onChange={(prioritize) => propose(() => setModelSpecFlags(text, { prioritize }), prioritize ? "prioritize model specs" : "stop prioritizing model specs")}
+                label="Prioritize"
+                hint="Model specs take priority over the default endpoint settings when both apply. On by default."
+              />
+            </div>
+          </div>
+        </Card>
       </div>
-      <Table head={<><Th>Label</Th><Th>Endpoint</Th><Th>Model</Th><Th align="right">Actions</Th></>}>
-        {specs.list.map((s, i) => (
-          <tr key={`${s.name}-${i}`}>
-            <Td>
-              <span className="font-medium">{s.label || "(no label)"}</span> {s.default && <Badge tone="accent">default</Badge>}
-              <span className="block font-mono text-xs text-muted">{s.name}</span>
-            </Td>
-            <Td>{s.endpoint || <span className="text-danger">missing</span>}</Td>
-            <Td className="font-mono text-xs">{s.model || "—"}</Td>
-            <Td align="right">
-              <div className="flex justify-end">
-                <MoveButtons index={i} count={specs.list.length} label={s.label || s.name} onMove={(from, to) => propose(() => moveModelSpec(text, from, to), "reorder model specs")} />
-                <button type="button" aria-label={`Edit ${s.name}`} title="Edit" onClick={() => setDialog({ index: i })} className="rounded p-1.5 text-muted hover:bg-surface-2 hover:text-text">
-                  <Pencil className="size-4" />
-                </button>
-                <button type="button" aria-label={`Remove ${s.name}`} title="Remove" onClick={() => setRemoving(i)} className="rounded p-1.5 text-muted hover:bg-surface-2 hover:text-danger">
-                  <Trash2 className="size-4" />
-                </button>
-              </div>
-            </Td>
-          </tr>
-        ))}
-        {!specs.list.length && (
-          <tr><Td className="text-muted">No model specs. Users pick from the endpoints and their models directly.</Td><Td /><Td /><Td /></tr>
-        )}
-      </Table>
 
       {dialog && (
         <SpecDialog
@@ -202,6 +225,6 @@ export function ModelSpecSettings({ text, propose }: { text: string; propose: Pr
       >
         <p>The spec disappears from the model menu after the next restart. Chats that used it keep their history. You review the exact lines before anything is saved.</p>
       </ConfirmDialog>
-    </Card>
+    </>
   );
 }

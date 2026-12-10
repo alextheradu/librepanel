@@ -1,13 +1,12 @@
 "use client";
 
-import { Pencil, Plus, Trash2, X } from "lucide-react";
-import Link from "next/link";
+import { Boxes, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { RestartNotice, useConfigEditor } from "@/components/config-save";
 import { EndpointDialog } from "@/components/endpoint-form";
 import { ModelPicker } from "@/components/model-picker";
 import { Toggle } from "@/components/settings-shared";
-import { Badge, Button, Card, ConfirmDialog, Notice, PageHeader, Spinner } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, ConfirmDialog, EmptyState, IconButton, Notice, PageHeader, Spinner } from "@/components/ui";
 import {
   addEndpointModels,
   envVarName,
@@ -49,26 +48,36 @@ export default function ModelsPage() {
     <>
       <PageHeader
         title="Models"
-        description="The custom endpoints in librechat.yaml and the models each one offers in LibreChat. Pick models from the provider's own list; every change is shown as a diff before it is saved."
+        description="The custom endpoints in librechat.yaml and the models each one offers in LibreChat. Every change is shown as a diff before it is saved."
         actions={
           <Button variant="primary" disabled={!file || Boolean(endpoints.error)} onClick={() => setEditing({ index: null })}>
-            <Plus className="size-4" aria-hidden /> Add endpoint
+            <Plus aria-hidden /> Add endpoint
           </Button>
         }
       />
-      <div className="space-y-4">
+      <div className="space-y-6">
         <RestartNotice />
         {error && <Notice tone="danger" title="Could not read the config">{error}</Notice>}
         {loading && !file && <Spinner />}
         {endpoints.error && (
-          <Notice tone="danger" title="librechat.yaml has a syntax error" action={<Link href="/config" className="text-sm underline">Fix it in the config file</Link>}>
+          <Notice tone="danger" title="librechat.yaml has a syntax error" action={<ButtonLink href="/config" size="sm">Fix it in the config file</ButtonLink>}>
             {endpoints.error}
           </Notice>
         )}
         {file && !endpoints.error && !endpoints.list.length && (
-          <Notice title="No custom endpoints yet">
-            Add one for each OpenAI-compatible provider you use, for example Vercel AI Gateway or OpenRouter. Built-in endpoints (OpenAI, Anthropic, Google) are configured through environment variables instead.
-          </Notice>
+          <div className="rounded-xl bg-surface">
+            <EmptyState
+              icon={Boxes}
+              title="No custom endpoints yet"
+              action={
+                <Button onClick={() => setEditing({ index: null })}>
+                  <Plus aria-hidden /> Add endpoint
+                </Button>
+              }
+            >
+              Add one for each OpenAI-compatible provider you use, for example Vercel AI Gateway or OpenRouter: give it a name, the base URL and the env var that holds its key, then pick its models. Built-in endpoints (OpenAI, Anthropic, Google) are configured through environment variables instead.
+            </EmptyState>
+          </div>
         )}
 
         {endpoints.list.map((e, index) => {
@@ -77,44 +86,50 @@ export default function ModelsPage() {
           return (
             <Card
               key={`${e.name}-${index}`}
+              flush
               title={e.name || "(unnamed endpoint)"}
               description={
-                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="font-mono">{hostOf(e.baseURL)}</span>
+                <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <span className="font-mono text-xs">{hostOf(e.baseURL)}</span>
                   {keyVar ? (
                     <span>
-                      key from <code className="font-mono">{keyVar}</code>
+                      key from <code className="text-xs">{keyVar}</code>
                     </span>
                   ) : e.apiKey === "user_provided" ? (
                     <Badge>users bring their own key</Badge>
                   ) : (
                     <Badge tone="warn">literal key in file</Badge>
                   )}
+                  <span className="tabular">
+                    {e.models.length} model{e.models.length === 1 ? "" : "s"}
+                  </span>
                 </span>
               }
               actions={
                 <>
-                  <Button size="sm" variant="primary" onClick={() => setPicker(e.name)}>
-                    <Plus className="size-3.5" aria-hidden /> Add models
+                  <Button size="sm" onClick={() => setPicker(e.name)}>
+                    <Plus aria-hidden /> Add models
                   </Button>
-                  <Button size="sm" onClick={() => setEditing({ index })}>
-                    <Pencil className="size-3.5" aria-hidden /> Edit
-                  </Button>
-                  <Button size="sm" variant="ghost" aria-label={`Remove endpoint ${e.name}`} onClick={() => setRemoving(e.name)}>
-                    <Trash2 className="size-3.5" aria-hidden />
-                  </Button>
+                  <div className="flex">
+                    <IconButton label={`Edit endpoint ${e.name}`} onClick={() => setEditing({ index })}>
+                      <Pencil />
+                    </IconButton>
+                    <IconButton label={`Remove endpoint ${e.name}`} onClick={() => setRemoving(e.name)}>
+                      <Trash2 />
+                    </IconButton>
+                  </div>
                 </>
               }
             >
-              <div className="space-y-3">
+              <div className="space-y-2.5 px-4 pt-4 pb-3.5">
                 <ul className="flex flex-wrap gap-1.5" aria-label={`Models on ${e.name}`}>
                   {e.models.map((model) => {
                     const rates = e.tokenConfig[model];
                     return (
-                      <li key={model} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-2 py-1 pr-1 pl-2 text-xs">
-                        <span className="font-mono">{model}</span>
+                      <li key={model} className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-fill py-0.5 pr-0.5 pl-2.5 text-xs">
+                        <span className="min-w-0 truncate font-mono">{model}</span>
                         {rates && (
-                          <span className="text-muted" title="Price per 1M tokens from tokenConfig">
+                          <span className="tabular shrink-0 text-muted" title="Price per 1M tokens from tokenConfig">
                             {formatUsd(rates.prompt)} / {formatUsd(rates.completion)}
                           </span>
                         )}
@@ -124,19 +139,22 @@ export default function ModelsPage() {
                           title={e.models.length === 1 ? "An endpoint needs at least one model" : "Remove"}
                           disabled={e.models.length === 1}
                           onClick={() => propose(() => removeEndpointModel(text, e.name, model), `remove ${model} from ${e.name}`)}
-                          className="rounded p-0.5 text-muted hover:text-danger disabled:opacity-30 disabled:hover:text-muted"
+                          className="pressable grid size-5 shrink-0 place-items-center rounded-full text-muted hover:bg-fill-strong hover:text-danger disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-muted pointer-coarse:size-7"
                         >
-                          <X className="size-3.5" />
+                          <X className="size-3" strokeWidth={2.5} />
                         </button>
                       </li>
                     );
                   })}
-                  {!e.models.length && <li className="text-sm text-danger">No models listed. LibreChat requires at least one.</li>}
+                  {!e.models.length && <li className="text-[13px] text-danger">No models listed. LibreChat requires at least one.</li>}
                 </ul>
                 <p className="text-xs text-muted">
-                  {e.models.length} model{e.models.length === 1 ? "" : "s"}
-                  {pricedCount ? ` · ${pricedCount} with pricing (prompt / completion per 1M tokens)` : " · no pricing set, so LibreChat charges its default rate for unknown models"}
+                  {pricedCount
+                    ? `${pricedCount} with pricing (prompt / completion per 1M tokens)`
+                    : "No pricing set, so LibreChat charges its default rate for unknown models"}
                 </p>
+              </div>
+              <div className="border-t border-border px-4 py-1">
                 <Toggle
                   checked={e.fetch}
                   onChange={(fetch) => propose(() => setEndpointFetch(text, e.name, fetch), `${fetch ? "enable" : "disable"} model fetching on ${e.name}`)}

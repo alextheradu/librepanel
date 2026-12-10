@@ -4,7 +4,7 @@ import { Copy, Lock, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { DiffView } from "@/components/diff-view";
 import { useToast } from "@/components/toast";
-import { Badge, Button, ConfirmDialog, Modal, Notice, Spinner } from "@/components/ui";
+import { Badge, Button, ConfirmDialog, IconButton, Modal, Notice, Spinner, Textarea } from "@/components/ui";
 import { api, useApi } from "@/lib/client";
 
 /** Mirrors GET /api/db/[collection]/[id] (see src/lib/dbbrowser.ts). */
@@ -46,7 +46,7 @@ export function JsonTextarea({
   rows?: number;
 }) {
   return (
-    <textarea
+    <Textarea
       aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
@@ -54,7 +54,7 @@ export function JsonTextarea({
       spellCheck={false}
       autoCapitalize="off"
       autoCorrect="off"
-      className="block w-full resize-y rounded-md border border-border bg-surface px-3 py-2 font-mono text-xs leading-5"
+      className="block resize-y font-mono"
     />
   );
 }
@@ -107,9 +107,9 @@ function DocumentBody({
   };
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-        <span className="font-mono text-text">{collection}</span>
+    <div className="group-surface space-y-3">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+        <span className="font-mono font-medium text-text">{collection}</span>
         <span className="font-mono break-all">{data.id}</span>
         <Badge>{data.idType} id</Badge>
         {data.readOnly && (
@@ -129,7 +129,7 @@ function DocumentBody({
       )}
 
       {!editing && (
-        <pre className="max-h-[55vh] overflow-auto rounded-md border border-border bg-surface-2/60 px-3 py-2 font-mono text-xs leading-5 break-words whitespace-pre-wrap">
+        <pre className="max-h-[55vh] overflow-auto rounded-lg bg-fill px-3 py-2.5 font-mono text-xs leading-5 break-words whitespace-pre-wrap">
           {original}
         </pre>
       )}
@@ -150,44 +150,43 @@ function DocumentBody({
 
       {editing && reviewing && normalized !== null && (
         <>
-          <p className="text-sm">Review the change. Only the fields that differ are written.</p>
+          <p className="text-[13px] text-muted">Review the change. Only the fields that differ are written.</p>
           <DiffView before={original} after={normalized} />
         </>
       )}
 
       {saveError && (
-        <p role="alert" className="rounded-md border border-danger/50 px-3 py-2 text-sm text-danger">
+        <p role="alert" className="rounded-lg bg-danger/12 px-3 py-2 text-[13px] text-danger">
           {saveError}
         </p>
       )}
 
-      <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
         {!editing && (
           <>
+            {!data.readOnly && (
+              <IconButton tone="danger" label="Delete document" className="mr-auto -ml-1.5" onClick={() => setConfirmDelete(true)}>
+                <Trash2 />
+              </IconButton>
+            )}
             <Button
               onClick={() => {
                 void navigator.clipboard?.writeText(original).then(() => toast("Copied"));
               }}
             >
-              <Copy className="size-4" aria-hidden /> Copy
+              <Copy aria-hidden /> Copy
             </Button>
             {!data.readOnly && (
-              <>
-                <Button variant="danger" onClick={() => setConfirmDelete(true)}>
-                  <Trash2 className="size-4" aria-hidden /> Delete
-                </Button>
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    setSaveError(null);
-                    setDraft(original);
-                  }}
-                >
-                  <Pencil className="size-4" aria-hidden /> Edit
-                </Button>
-              </>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setSaveError(null);
+                  setDraft(original);
+                }}
+              >
+                <Pencil aria-hidden /> Edit
+              </Button>
             )}
-            <Button onClick={onClose}>Close</Button>
           </>
         )}
         {editing && !reviewing && (
@@ -313,8 +312,8 @@ export function InsertDialog({
         </>
       }
     >
-      <div className="space-y-3 text-sm">
-        <p className="text-muted">
+      <div className="space-y-3">
+        <p className="text-[13px] text-muted">
           The document is stored exactly as typed. LibreChat’s own defaults and checks are not applied, and an{" "}
           <span className="font-mono">_id</span> is generated if you leave it out.
         </p>
@@ -323,7 +322,7 @@ export function InsertDialog({
           <p role="alert" className="text-xs text-danger">Not valid yet: {checked.error}</p>
         )}
         {error && (
-          <p role="alert" className="rounded-md border border-danger/50 px-3 py-2 text-danger">
+          <p role="alert" className="rounded-lg bg-danger/12 px-3 py-2 text-[13px] text-danger">
             {error}
           </p>
         )}

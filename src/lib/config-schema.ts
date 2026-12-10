@@ -1337,3 +1337,144 @@ function validateSections(parsed: Record<string, unknown>, error: Report, warn: 
     }
   }
 }
+
+/* -------------------------------- web search -------------------------------- */
+
+/** A service LibreChat's web search can use, and the environment variables it reads by default. */
+export type WebSearchProvider = {
+  id: string;
+  label: string;
+  /** Variables the provider does not work without. */
+  required: string[];
+  /** Variables it reads when they are present. */
+  optional: string[];
+};
+
+const webSearchProvider = (id: string, label: string, required: string[] = [], optional: string[] = []): WebSearchProvider => ({
+  id,
+  label,
+  required,
+  optional,
+});
+
+/**
+ * Every provider by id, following `webSearchAuth` in LibreChat's
+ * packages/data-schemas/src/app/web.ts. Keenable works without a key.
+ */
+export const WEB_SEARCH_PROVIDERS: Record<string, WebSearchProvider> = {
+  serper: webSearchProvider("serper", "Serper", ["SERPER_API_KEY"]),
+  searxng: webSearchProvider("searxng", "SearXNG", ["SEARXNG_INSTANCE_URL"], ["SEARXNG_API_KEY"]),
+  tavily: webSearchProvider("tavily", "Tavily", ["TAVILY_API_KEY"]),
+  keenable: webSearchProvider("keenable", "Keenable", [], ["KEENABLE_API_KEY"]),
+  firecrawl: webSearchProvider("firecrawl", "Firecrawl", ["FIRECRAWL_API_KEY"], ["FIRECRAWL_API_URL"]),
+  jina: webSearchProvider("jina", "Jina", ["JINA_API_KEY"]),
+  cohere: webSearchProvider("cohere", "Cohere", ["COHERE_API_KEY"]),
+  none: webSearchProvider("none", "None"),
+};
+
+export type WebSearchPart = "searchProvider" | "scraperProvider" | "rerankerType";
+
+/** The three parts of a web search setup, with the provider ids LibreChat accepts for each. */
+export const WEB_SEARCH_PARTS: Array<{ key: WebSearchPart; label: string; hint: string; options: string[] }> = [
+  { key: "searchProvider", label: "Search provider", hint: "Runs the search and returns the result links.", options: ["serper", "searxng", "tavily", "keenable"] },
+  { key: "scraperProvider", label: "Page reader", hint: "Fetches and reads the pages the search found.", options: ["firecrawl", "serper", "tavily", "keenable"] },
+  { key: "rerankerType", label: "Reranker", hint: "Orders what was read by relevance. None skips this step.", options: ["jina", "cohere", "none"] },
+];
+
+/** `webSearch.safeSearch`; LibreChat uses 1 when the key is absent. */
+export const WEB_SEARCH_SAFE_SEARCH = [
+  { value: 0, label: "Off" },
+  { value: 1, label: "Moderate" },
+  { value: 2, label: "Strict" },
+];
+
+/** The `webSearch` keys the form edits. null means the key is not in the file. */
+export type WebSearchForm = {
+  searchProvider: string | null;
+  scraperProvider: string | null;
+  rerankerType: string | null;
+  safeSearch: number | null;
+};
+
+/** A complete setup that needs no API key. */
+export const WEB_SEARCH_KEYLESS: Pick<WebSearchForm, WebSearchPart> = {
+  searchProvider: "keenable",
+  scraperProvider: "keenable",
+  rerankerType: "none",
+};
+
+const WEB_SEARCH_KEYS: Array<keyof WebSearchForm> = ["searchProvider", "scraperProvider", "rerankerType", "safeSearch"];
+
+export function readWebSearch(text: string): WebSearchForm {
+  const section = readSection(text, "webSearch");
+  const id = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
+  return {
+    searchProvider: id(section.searchProvider),
+    scraperProvider: id(section.scraperProvider),
+    rerankerType: id(section.rerankerType),
+    safeSearch: typeof section.safeSearch === "number" ? section.safeSearch : null,
+  };
+}
+
+/**
+ * Sets the given `webSearch` keys; null removes one, and the section goes with
+ * its last key. Keys left out of `values`, and every other key of the section
+ * (credentials, `firecrawlOptions`, timeouts), stay as they are.
+ */
+export function setWebSearch(text: string, values: Partial<WebSearchForm>): string {
+  const patches: YamlPatch[] = [];
+  for (const key of WEB_SEARCH_KEYS) {
+    const value = values[key];
+    if (value !== undefined) patches.push({ path: ["webSearch", key], value: value ?? undefined });
+  }
+  return patchYaml(text, patches);
+}
+
+/** The `webSearch` key that holds each credential; its default value is `${NAME}`. */
+const WEB_SEARCH_CREDENTIAL_KEYS: Record<string, string> = {
+  SERPER_API_KEY: "serperApiKey",
+  SEARXNG_INSTANCE_URL: "searxngInstanceUrl",
+  SEARXNG_API_KEY: "searxngApiKey",
+  TAVILY_API_KEY: "tavilyApiKey",
+  KEENABLE_API_KEY: "keenableApiKey",
+  FIRECRAWL_API_KEY: "firecrawlApiKey",
+  FIRECRAWL_API_URL: "firecrawlApiUrl",
+  JINA_API_KEY: "jinaApiKey",
+  COHERE_API_KEY: "cohereApiKey",
+};
+
+export type WebSearchEnvVar = {
+  name: string;
+  required: boolean;
+  /** Labels of the chosen providers that read it. */
+  providers: string[];
+};
+
+/**
+ * The environment variables the chosen providers read, each listed once (Serper
+ * can be both the search provider and the page reader). When the file points a
+ * credential at another variable, such as `serperApiKey: "${MY_KEY}"`, that name
+ * is used; a literal value there means no variable is read, so none is listed.
+ */
+export function webSearchEnvVars(text: string, chosen: Partial<Pick<WebSearchForm, WebSearchPart>>): WebSearchEnvVar[] {
+  const section = readSection(text, "webSearch");
+  const vars = new Map<string, WebSearchEnvVar>();
+  for (const part of WEB_SEARCH_PARTS) {
+    const provider = WEB_SEARCH_PROVIDERS[chosen[part.key] ?? ""];
+    if (!provider || !part.options.includes(provider.id)) continue;
+    const add = (defaultName: string, required: boolean) => {
+      const written = section[WEB_SEARCH_CREDENTIAL_KEYS[defaultName]];
+      const name = written === undefined || written === null ? defaultName : typeof written === "string" ? envVarName(written.trim()) : null;
+      if (name === null) return;
+      const seen = vars.get(name);
+      if (!seen) vars.set(name, { name, required, providers: [provider.label] });
+      else {
+        seen.required ||= required;
+        if (!seen.providers.includes(provider.label)) seen.providers.push(provider.label);
+      }
+    };
+    provider.required.forEach((name) => add(name, true));
+    provider.optional.forEach((name) => add(name, false));
+  }
+  return [...vars.values()];
+}

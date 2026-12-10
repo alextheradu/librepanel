@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Server, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   MCP_TYPES,
@@ -13,7 +13,7 @@ import {
 } from "@/lib/config-schema";
 import type { Propose } from "./config-save";
 import { KeyValueEditor, looksLikeLiteralSecret, recordOf, rowsOf, type KeyValueRow } from "./settings-shared";
-import { Badge, Button, Card, ConfirmDialog, Field, Input, Modal, Notice, Select, Table, Td, Th } from "./ui";
+import { Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, IconButton, Modal, Notice, Select, Textarea } from "./ui";
 
 const TYPE_LABELS: Record<McpType, string> = {
   "streamable-http": "Streamable HTTP (remote)",
@@ -124,7 +124,7 @@ function McpDialog({
         </>
       }
     >
-      <div className="space-y-4">
+      <div className="space-y-5">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Name" hint="The key under mcpServers. Tools are grouped under it in LibreChat.">
             {(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} placeholder="filesystem" spellCheck={false} className="font-mono" />}
@@ -142,52 +142,54 @@ function McpDialog({
           </Field>
         </div>
 
-        {stdio ? (
-          <>
-            <Field label="Command" hint="Runs inside the librechat container, so the program must exist in that image.">
-              {(id) => <Input id={id} value={command} onChange={(e) => setCommand(e.target.value)} placeholder="npx" spellCheck={false} className="font-mono" />}
-            </Field>
-            <Field label="Arguments" hint="One per line.">
-              {(id) => (
-                <textarea
-                  id={id}
-                  rows={3}
-                  value={args}
-                  onChange={(e) => setArgs(e.target.value)}
-                  spellCheck={false}
-                  placeholder={"-y\n@modelcontextprotocol/server-filesystem\n/data"}
-                  className="w-full rounded-md border border-border bg-surface px-2.5 py-2 font-mono text-sm placeholder:text-muted"
-                />
-              )}
-            </Field>
-            <fieldset className="space-y-2">
-              <legend className="text-xs font-medium text-muted">Environment variables for the command</legend>
-              <KeyValueEditor rows={env} onChange={setEnv} keyPlaceholder="API_TOKEN" valuePlaceholder="${MY_TOKEN}" addLabel="Add variable" />
-            </fieldset>
-          </>
-        ) : (
-          <>
-            <Field label="URL">
-              {(id) => (
-                <Input id={id} value={url} onChange={(e) => setUrl(e.target.value)} placeholder={type === "websocket" ? "wss://mcp.example.com" : "https://mcp.example.com/mcp"} spellCheck={false} className="font-mono" />
-              )}
-            </Field>
-            {withHeaders && (
-              <fieldset className="space-y-2">
-                <legend className="text-xs font-medium text-muted">Request headers</legend>
-                <KeyValueEditor rows={headers} onChange={setHeaders} keyPlaceholder="Authorization" valuePlaceholder="Bearer ${MCP_TOKEN}" addLabel="Add header" />
+        <div className="space-y-3">
+          {stdio ? (
+            <>
+              <Field label="Command" hint="Runs inside the librechat container, so the program must exist in that image.">
+                {(id) => <Input id={id} value={command} onChange={(e) => setCommand(e.target.value)} placeholder="npx" spellCheck={false} className="font-mono" />}
+              </Field>
+              <Field label="Arguments" hint="One per line.">
+                {(id) => (
+                  <Textarea
+                    id={id}
+                    rows={3}
+                    value={args}
+                    onChange={(e) => setArgs(e.target.value)}
+                    spellCheck={false}
+                    placeholder={"-y\n@modelcontextprotocol/server-filesystem\n/data"}
+                    className="font-mono"
+                  />
+                )}
+              </Field>
+              <fieldset>
+                <legend className="mb-1.5 text-[13px] font-medium">Environment variables for the command</legend>
+                <KeyValueEditor rows={env} onChange={setEnv} keyPlaceholder="API_TOKEN" valuePlaceholder="${MY_TOKEN}" addLabel="Add variable" />
               </fieldset>
-            )}
-          </>
-        )}
-        {literal && (
-          <Notice tone="warn" title="This looks like a literal secret">
-            <code className="font-mono">{literal.key}</code> would be written into librechat.yaml as plain text. Prefer a reference like{" "}
-            <code className="font-mono">{"${MCP_TOKEN}"}</code> and set that variable on the librechat service (Stack → Environment).
-          </Notice>
-        )}
+            </>
+          ) : (
+            <>
+              <Field label="URL">
+                {(id) => (
+                  <Input id={id} value={url} onChange={(e) => setUrl(e.target.value)} placeholder={type === "websocket" ? "wss://mcp.example.com" : "https://mcp.example.com/mcp"} spellCheck={false} className="font-mono" />
+                )}
+              </Field>
+              {withHeaders && (
+                <fieldset>
+                  <legend className="mb-1.5 text-[13px] font-medium">Request headers</legend>
+                  <KeyValueEditor rows={headers} onChange={setHeaders} keyPlaceholder="Authorization" valuePlaceholder="Bearer ${MCP_TOKEN}" addLabel="Add header" />
+                </fieldset>
+              )}
+            </>
+          )}
+          {literal && (
+            <Notice tone="warn" title="This looks like a literal secret">
+              <code className="font-mono">{literal.key}</code> would be written into librechat.yaml as plain text. Prefer a reference like{" "}
+              <code className="font-mono">{"${MCP_TOKEN}"}</code> and set that variable on the librechat service (Stack → Environment).
+            </Notice>
+          )}
+        </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
           <Field label="Title (optional)" hint="Display name in LibreChat.">
             {(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} />}
           </Field>
@@ -195,34 +197,30 @@ function McpDialog({
             {(id) => <Input id={id} value={description} onChange={(e) => setDescription(e.target.value)} />}
           </Field>
           <Field label="Request timeout (ms)" hint="Empty uses LibreChat's default.">
-            {(id) => <Input id={id} inputMode="numeric" value={timeout} onChange={(e) => setTimeoutMs(e.target.value)} placeholder="Default" />}
+            {(id) => <Input id={id} inputMode="numeric" value={timeout} onChange={(e) => setTimeoutMs(e.target.value)} placeholder="Default" className="tabular" />}
           </Field>
           <Field label="Connection timeout (ms)" hint="Empty uses LibreChat's default.">
-            {(id) => <Input id={id} inputMode="numeric" value={initTimeout} onChange={(e) => setInitTimeout(e.target.value)} placeholder="Default" />}
+            {(id) => <Input id={id} inputMode="numeric" value={initTimeout} onChange={(e) => setInitTimeout(e.target.value)} placeholder="Default" className="tabular" />}
           </Field>
           {tri("Connect when LibreChat starts", startup, setStartup, "Default (yes)")}
           {tri("Show in the chat tools menu", chatMenu, setChatMenu, "Default (yes)")}
         </div>
 
-        <Field label="Server instructions" hint="Extra guidance sent to the model whenever this server's tools are available.">
-          {(id) => (
-            <Select id={id} value={instructionsMode} onChange={(e) => setInstructionsMode(e.target.value as typeof instructionsMode)}>
-              <option value="default">Default (none)</option>
-              <option value="server">Use the instructions the server provides</option>
-              <option value="off">Never send instructions</option>
-              <option value="custom">Use my own text</option>
-            </Select>
+        <div className="space-y-2">
+          <Field label="Server instructions" hint="Extra guidance sent to the model whenever this server's tools are available.">
+            {(id) => (
+              <Select id={id} value={instructionsMode} onChange={(e) => setInstructionsMode(e.target.value as typeof instructionsMode)}>
+                <option value="default">Default (none)</option>
+                <option value="server">Use the instructions the server provides</option>
+                <option value="off">Never send instructions</option>
+                <option value="custom">Use my own text</option>
+              </Select>
+            )}
+          </Field>
+          {instructionsMode === "custom" && (
+            <Textarea aria-label="Custom server instructions" rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} />
           )}
-        </Field>
-        {instructionsMode === "custom" && (
-          <textarea
-            aria-label="Custom server instructions"
-            rows={3}
-            value={instructions}
-            onChange={(e) => setInstructions(e.target.value)}
-            className="w-full rounded-md border border-border bg-surface px-2.5 py-2 text-sm"
-          />
-        )}
+        </div>
 
         {errors.length > 0 && (
           <ul className="list-disc space-y-0.5 pl-5 text-xs text-danger">
@@ -243,41 +241,48 @@ export function McpSettings({ text, propose }: { text: string; propose: Propose 
   const editing = dialog?.name ? servers.find((s) => s.name === dialog.name) ?? null : null;
 
   return (
-    <Card
-      flush
-      title="MCP servers"
-      description="Tool servers LibreChat connects to for every user. Settings the form does not show (OAuth, tool filters, per-user variables) stay as they are in the file."
-      actions={
-        <Button size="sm" onClick={() => setDialog({ name: null })}>
-          <Plus className="size-3.5" aria-hidden /> Add server
-        </Button>
-      }
-    >
-      <Table head={<><Th>Name</Th><Th>Transport</Th><Th>Target</Th><Th align="right">Actions</Th></>}>
-        {servers.map((s) => (
-          <tr key={s.name}>
-            <Td className="font-medium">
-              <span className="font-mono text-xs">{s.name}</span>
-              {s.title && <span className="block text-xs font-normal text-muted">{s.title}</span>}
-            </Td>
-            <Td><Badge>{s.type}</Badge></Td>
-            <Td className="max-w-72 truncate font-mono text-xs text-muted">{s.type === "stdio" ? [s.command, ...s.args].join(" ") : s.url}</Td>
-            <Td align="right">
-              <div className="flex justify-end">
-                <button type="button" aria-label={`Edit ${s.name}`} title="Edit" onClick={() => setDialog({ name: s.name })} className="rounded p-1.5 text-muted hover:bg-surface-2 hover:text-text">
-                  <Pencil className="size-4" />
-                </button>
-                <button type="button" aria-label={`Remove ${s.name}`} title="Remove" onClick={() => setRemoving(s.name)} className="rounded p-1.5 text-muted hover:bg-surface-2 hover:text-danger">
-                  <Trash2 className="size-4" />
-                </button>
-              </div>
-            </Td>
-          </tr>
-        ))}
-        {!servers.length && (
-          <tr><Td className="text-muted">No MCP servers configured.</Td><Td /><Td /><Td /></tr>
+    <>
+      <Card
+        flush
+        title="MCP servers"
+        description="Tool servers LibreChat connects to for every user. Settings the form does not show (OAuth, tool filters, per-user variables) stay as they are in the file."
+        actions={
+          <Button size="sm" onClick={() => setDialog({ name: null })}>
+            <Plus aria-hidden /> Add server
+          </Button>
+        }
+      >
+        {servers.length > 0 ? (
+          <ul className="inset-rows">
+            {servers.map((s) => (
+              <li key={s.name} className="flex min-h-11 items-center gap-3 py-2.5 pr-2.5 pl-4">
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-mono text-[13px] font-medium break-all">{s.name}</span>
+                    <Badge>{s.type}</Badge>
+                  </p>
+                  <p className="mt-0.5 truncate text-xs text-muted">
+                    {s.title && `${s.title} · `}
+                    <span className="font-mono">{s.type === "stdio" ? [s.command, ...s.args].join(" ") : s.url}</span>
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center">
+                  <IconButton label={`Edit ${s.name}`} onClick={() => setDialog({ name: s.name })}>
+                    <Pencil />
+                  </IconButton>
+                  <IconButton label={`Remove ${s.name}`} onClick={() => setRemoving(s.name)}>
+                    <Trash2 />
+                  </IconButton>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState icon={Server} title="No MCP servers yet">
+            Servers you add appear here, and their tools become available to every user in LibreChat.
+          </EmptyState>
         )}
-      </Table>
+      </Card>
 
       {dialog && (
         <McpDialog
@@ -305,6 +310,6 @@ export function McpSettings({ text, propose }: { text: string; propose: Propose 
       >
         <p>Its whole entry is taken out of librechat.yaml, including settings this form does not show. You review the exact lines before anything is saved.</p>
       </ConfirmDialog>
-    </Card>
+    </>
   );
 }

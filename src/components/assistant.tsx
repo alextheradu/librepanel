@@ -2,7 +2,7 @@
 
 import { useChat } from "@ai-sdk/react";
 import { getToolName, isToolUIPart, lastAssistantMessageIsCompleteWithApprovalResponses } from "ai";
-import { Check, CircleAlert, Loader2, SendHorizontal, ShieldAlert, Square, SquarePen, X } from "lucide-react";
+import { ArrowUp, Check, CircleAlert, KeyRound, Loader2, ShieldAlert, Square, SquarePen, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { APPROVAL_TOOLS, GATED_READS, READ_LABELS } from "@/lib/ai-tool-meta";
 import { api, notifyDataChanged } from "@/lib/client";
@@ -11,7 +11,7 @@ import { formatUsd } from "@/lib/money";
 import { criticalReason, isSecretKey } from "@/lib/stack-shared";
 import { DiffView } from "./diff-view";
 import { useMe } from "./shell";
-import { Button } from "./ui";
+import { Badge, Button, EmptyState, IconButton } from "./ui";
 
 /** Loose view of a tool part: the fields this UI reads, independent of each tool's exact types. */
 type ToolPart = {
@@ -32,6 +32,13 @@ type ToolPart = {
 };
 
 const WRITE_TOOLS: ReadonlySet<string> = new Set(APPROVAL_TOOLS);
+
+/** The round button in the corner of the composer. The pseudo-element widens its touch target. */
+const SEND_CLASS =
+  "pressable absolute right-1.5 bottom-1.5 grid size-7 place-items-center rounded-full before:absolute before:-inset-2 before:content-[''] disabled:cursor-not-allowed disabled:opacity-45";
+
+/** The exact arguments of a write, set into its approval block. Scrolls inside itself, never cut. */
+const WELL = "max-h-48 overflow-auto rounded-lg bg-surface p-2.5 font-mono text-xs leading-5 break-all";
 
 const SUGGESTIONS = [
   "Who spent the most in the last 7 days?",
@@ -195,10 +202,10 @@ function ConfigEditPreview({ edits, onReady }: { edits: unknown; onReady: (ok: b
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
-  if (failed) return <p className="text-xs text-danger">Could not build the preview: {failed}</p>;
-  if (!preview) return <p className="text-xs text-muted">Building diff…</p>;
+  if (failed) return <p className="text-[13px] text-danger">Could not build the preview: {failed}</p>;
+  if (!preview) return <p className="text-[13px] text-muted">Building diff…</p>;
   if (preview.error || preview.after === null) {
-    return <p className="text-xs text-danger">This edit cannot be applied: {preview.error}</p>;
+    return <p className="text-[13px] text-danger">This edit cannot be applied: {preview.error}</p>;
   }
   return (
     <div className="space-y-2">
@@ -209,7 +216,7 @@ function ConfigEditPreview({ edits, onReady }: { edits: unknown; onReady: (ok: b
           {issue.line ? ` (line ${issue.line})` : ""}: {issue.message}
         </p>
       ))}
-      {!preview.ok && <p className="text-xs text-danger">The result is not valid, so it cannot be approved.</p>}
+      {!preview.ok && <p className="text-[13px] text-danger">The result is not valid, so it cannot be approved.</p>}
     </div>
   );
 }
@@ -221,7 +228,7 @@ function EnvUpdatePreview({ updates }: { updates: Record<string, string | null> 
   const hasSecrets = entries.some(([key, value]) => value !== null && isSecretKey(key, value));
   return (
     <div className="space-y-1.5">
-      <ul className="max-h-48 space-y-1 overflow-auto rounded-md border border-border bg-surface p-2 font-mono text-xs">
+      <ul tabIndex={0} aria-label="Variables to change" className={`${WELL} space-y-1`}>
         {entries.map(([key, value]) => {
           const secret = value !== null && isSecretKey(key, value);
           const critical = criticalReason(key);
@@ -234,15 +241,15 @@ function EnvUpdatePreview({ updates }: { updates: Record<string, string | null> 
                   {key} = {secret && !shown ? `•••••• (${value.length} characters)` : value}
                 </>
               )}
-              {critical && <span className="mt-0.5 block font-sans text-warn">{critical}</span>}
+              {critical && <span className="block font-sans break-normal text-warn">{critical}</span>}
             </li>
           );
         })}
       </ul>
       {hasSecrets && (
-        <button type="button" onClick={() => setShown(!shown)} className="text-xs text-accent hover:underline">
+        <Button size="sm" variant="plain" className="-ml-2" aria-pressed={shown} onClick={() => setShown(!shown)}>
           {shown ? "Hide values" : "Show values before approving"}
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -251,9 +258,9 @@ function EnvUpdatePreview({ updates }: { updates: Record<string, string | null> 
 function WriteResult({ name, output }: { name: string; output: Record<string, unknown> }) {
   if ((name === "createUser" || name === "resetUserPassword") && typeof output.temporaryPassword === "string") {
     return (
-      <div className="space-y-1 text-xs">
+      <div className="mt-2.5 space-y-1.5 text-[13px]">
         <p>Temporary password (shown once, not shared with the model):</p>
-        <code className="block rounded bg-surface-2 px-2 py-1.5 font-mono text-sm break-all select-all">
+        <code className="block rounded-lg bg-surface px-2.5 py-2 text-sm break-all select-all">
           {output.temporaryPassword}
         </code>
       </div>
@@ -261,7 +268,7 @@ function WriteResult({ name, output }: { name: string; output: Record<string, un
   }
   if (name === "editConfig") {
     return (
-      <p className="text-xs text-muted">
+      <p className="mt-2 text-[13px]">
         {output.saved ? `Saved. Backup: ${String(output.backup ?? "none")}. Restart LibreChat to apply.` : "No change was needed."}
       </p>
     );
@@ -282,64 +289,58 @@ function WriteCard({
   // Config edits are only approvable once the dry run says the result is valid.
   const [previewOk, setPreviewOk] = useState(name !== "editConfig");
 
+  const asking = part.state === "approval-requested";
   const status =
     part.state === "output-available"
-      ? { icon: <Check className="size-3.5 text-ok" />, text: "Done" }
+      ? { icon: <Check className="size-3.5" strokeWidth={2.5} aria-hidden />, text: "Done", tone: "text-ok" }
       : part.state === "output-error"
-        ? { icon: <CircleAlert className="size-3.5 text-danger" />, text: "Failed" }
+        ? { icon: <CircleAlert className="size-3.5" aria-hidden />, text: "Failed", tone: "text-danger" }
         : part.state === "output-denied" || (part.state === "approval-responded" && part.approval?.approved === false)
-          ? { icon: <X className="size-3.5 text-muted" />, text: "Denied" }
-          : part.state === "approval-requested"
-            ? { icon: <ShieldAlert className="size-3.5 text-warn" />, text: "Needs your approval" }
-            : { icon: <Loader2 className="size-3.5 animate-spin text-muted" />, text: "Working" };
+          ? { icon: <X className="size-3.5" aria-hidden />, text: "Denied", tone: "text-muted" }
+          : asking
+            ? { icon: <ShieldAlert className="size-3.5" aria-hidden />, text: "Needs your approval", tone: "text-warn" }
+            : { icon: <Loader2 className="size-3.5 animate-spin" aria-hidden />, text: "Working", tone: "text-muted" };
 
   return (
-    <div className={`rounded-lg border bg-bg p-3 ${danger && part.state === "approval-requested" ? "border-danger/60" : "border-border"}`}>
-      <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted">
-        {status.icon}
-        {status.text}
+    <div className="rounded-xl bg-fill p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <p className={`flex items-center gap-1.5 text-xs font-medium ${status.tone}`}>
+          {status.icon}
+          {status.text}
+        </p>
+        {danger && asking && <Badge tone="danger">High impact</Badge>}
       </div>
-      <p className="mt-1 text-sm font-medium">{title}</p>
-      {detail && <p className="mt-0.5 text-xs text-muted">{detail}</p>}
+      <p className="mt-1.5 text-[15px] leading-snug font-semibold tracking-[-0.01em] break-words">{title}</p>
+      {/* Consequences are stated in the primary text color: this is what the admin is agreeing to. */}
+      {detail && <p className="mt-1 text-[13px] break-words">{detail}</p>}
       {code && (
-        <pre className="mt-2 max-h-48 overflow-auto rounded-md border border-border bg-surface p-2 font-mono text-xs break-all whitespace-pre-wrap">
+        <pre tabIndex={0} aria-label="Exact arguments" className={`mt-2.5 ${WELL} whitespace-pre-wrap`}>
           {code}
         </pre>
       )}
       {name === "setEnvVars" && (
-        <div className="mt-2">
+        <div className="mt-2.5">
           <EnvUpdatePreview updates={(part.input?.updates ?? {}) as Record<string, string | null>} />
         </div>
       )}
 
-      {name === "editConfig" && part.state === "approval-requested" && (
-        <div className="mt-2">
+      {name === "editConfig" && asking && (
+        <div className="mt-2.5">
           <ConfigEditPreview edits={part.input?.edits ?? []} onReady={setPreviewOk} />
         </div>
       )}
 
-      {part.state === "approval-requested" && part.approval && (
-        <div className="mt-3 flex gap-2">
-          <Button
-            size="sm"
-            variant={danger ? "danger" : "primary"}
-            disabled={!previewOk}
-            onClick={() => respond(part.approval!.id, true)}
-          >
+      {asking && part.approval && (
+        <div className="mt-3.5 flex justify-end gap-2">
+          <Button onClick={() => respond(part.approval!.id, false)}>Deny</Button>
+          <Button variant={danger ? "danger" : "primary"} disabled={!previewOk} onClick={() => respond(part.approval!.id, true)}>
             Approve
-          </Button>
-          <Button size="sm" onClick={() => respond(part.approval!.id, false)}>
-            Deny
           </Button>
         </div>
       )}
 
-      {part.state === "output-available" && part.output && (
-        <div className="mt-2">
-          <WriteResult name={name} output={part.output} />
-        </div>
-      )}
-      {part.state === "output-error" && <p className="mt-2 text-xs text-danger">{part.errorText}</p>}
+      {part.state === "output-available" && part.output && <WriteResult name={name} output={part.output} />}
+      {part.state === "output-error" && <p className="mt-2 text-[13px] break-words text-danger">{part.errorText}</p>}
     </div>
   );
 }
@@ -348,16 +349,18 @@ function ReadChip({ part, name }: { part: ToolPart; name: string }) {
   const failed = part.state === "output-error";
   const done = part.state === "output-available";
   return (
-    <div className="flex items-center gap-1.5 text-xs text-muted" title={failed ? part.errorText : undefined}>
+    <div className="flex items-center gap-1.5 text-xs text-muted">
       {failed ? (
-        <CircleAlert className="size-3.5 text-danger" />
+        <CircleAlert className="size-3.5 shrink-0 text-danger" aria-hidden />
       ) : done ? (
-        <Check className="size-3.5" />
+        <Check className="size-3.5 shrink-0" aria-hidden />
       ) : (
-        <Loader2 className="size-3.5 animate-spin" />
+        <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden />
       )}
-      {READ_LABELS[name] ?? name}
-      {failed && <span className="text-danger">failed: {part.errorText}</span>}
+      <span className="min-w-0 break-words">
+        {READ_LABELS[name] ?? name}
+        {failed && <span className="text-danger"> failed: {part.errorText}</span>}
+      </span>
     </div>
   );
 }
@@ -417,64 +420,68 @@ export function Assistant({ onClose }: { onClose: () => void }) {
     m.parts.some((p) => isToolUIPart(p) && (p as unknown as ToolPart).state === "approval-requested"),
   );
 
+  const ready = me?.features.ai === true;
+
   return (
     <>
-      <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold">Assistant</p>
-          <p className="truncate text-[11px] text-muted">{me?.features.aiModel ?? ""} · writes always ask first</p>
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-4">
+        <div className="flex min-w-0 flex-1 items-baseline gap-2">
+          <h2 className="text-[15px] font-semibold tracking-[-0.01em]">Assistant</h2>
+          {me?.features.aiModel && <span className="truncate font-mono text-xs text-muted">{me.features.aiModel}</span>}
         </div>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              stop();
-              setMessages([]);
-              clearError();
-            }}
-            className="rounded p-1.5 text-muted hover:bg-surface-2"
-            aria-label="New conversation"
-            title="New conversation"
-          >
-            <SquarePen className="size-4" />
-          </button>
-          <button type="button" onClick={onClose} className="rounded p-1.5 text-muted hover:bg-surface-2" aria-label="Close assistant">
-            <X className="size-4" />
-          </button>
-        </div>
+        <IconButton
+          label="New conversation"
+          onClick={() => {
+            stop();
+            setMessages([]);
+            clearError();
+          }}
+        >
+          <SquarePen aria-hidden />
+        </IconButton>
+        <IconButton label="Close assistant" onClick={onClose}>
+          <X aria-hidden />
+        </IconButton>
       </header>
 
       <div ref={scroller} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
-        {me && !me.features.ai && (
-          <p className="rounded-md border border-warn/50 px-3 py-2 text-sm text-warn">
-            Set AI_GATEWAY_API_KEY on the panel service to enable the assistant.
-          </p>
+        {me && !ready && (
+          <div className="grid h-full place-items-center">
+            <EmptyState icon={KeyRound} title="The assistant is not set up">
+              Set <code className="text-xs">AI_GATEWAY_API_KEY</code> on the panel service to enable it.
+            </EmptyState>
+          </div>
         )}
 
-        {messages.length === 0 && me?.features.ai && (
-          <div className="space-y-3 pt-4">
+        {messages.length === 0 && ready && (
+          <div className="space-y-5">
             <p className="text-sm text-muted">
-              Ask about users, spend and balances, or have me draft config changes. Anything that writes shows you exactly what will happen and waits for approval.
+              Ask about users, spend and balances, or have me draft config changes. Anything that writes shows you exactly what will happen
+              and waits for your approval.
             </p>
-            <div className="space-y-1.5">
-              {SUGGESTIONS.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => send(s)}
-                  className="block w-full rounded-md border border-border px-3 py-2 text-left text-sm hover:bg-surface-2"
-                >
-                  {s}
-                </button>
-              ))}
+            <div>
+              <p className="mb-1.5 px-1 text-xs font-medium text-muted">Try asking</p>
+              <ul className="divide-y divide-border overflow-hidden rounded-xl bg-fill">
+                {SUGGESTIONS.map((s) => (
+                  <li key={s}>
+                    <button
+                      type="button"
+                      onClick={() => send(s)}
+                      className="block min-h-10 w-full px-3 py-2 text-left text-sm transition-colors hover:bg-fill pointer-coarse:min-h-11"
+                    >
+                      {s}
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
         )}
 
         {messages.map((message) => (
-          <div key={message.id} className={message.role === "user" ? "flex justify-end" : "space-y-2"}>
+          <div key={message.id} className={message.role === "user" ? "flex justify-end" : "space-y-2.5"}>
             {message.role === "user" ? (
-              <div className="max-w-[85%] rounded-2xl rounded-br-md bg-surface-2 px-3 py-2 text-sm whitespace-pre-wrap">
+              <div className="max-w-[85%] rounded-[18px] bg-accent/12 px-3.5 py-2 text-sm break-words whitespace-pre-wrap">
                 {message.parts.map((p) => (p.type === "text" ? p.text : "")).join("")}
               </div>
             ) : (
@@ -508,24 +515,25 @@ export function Assistant({ onClose }: { onClose: () => void }) {
 
         {status === "submitted" && (
           <div className="flex items-center gap-1.5 text-xs text-muted" role="status">
-            <Loader2 className="size-3.5 animate-spin" /> Thinking
+            <Loader2 className="size-3.5 animate-spin" aria-hidden /> Thinking
           </div>
         )}
         {error && (
-          <p role="alert" className="rounded-md border border-danger/50 px-3 py-2 text-sm text-danger">
+          <p role="alert" className="rounded-lg bg-danger/12 px-3 py-2 text-[13px] break-words text-danger">
             {readableError(error)}
           </p>
         )}
       </div>
 
       <form
-        className="border-t border-border p-3"
+        className="shrink-0 border-t border-border p-3"
         onSubmit={(e) => {
           e.preventDefault();
           send(input);
         }}
       >
-        <div className="flex items-end gap-2 rounded-lg border border-border bg-bg p-2 focus-within:border-accent">
+        {/* The field grows with its content; the send button stays in its lower corner. */}
+        <div className="relative">
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -538,17 +546,29 @@ export function Assistant({ onClose }: { onClose: () => void }) {
             rows={2}
             placeholder={awaitingApproval ? "Approve or deny the pending action first" : "Ask or instruct…"}
             aria-label="Message the assistant"
-            disabled={!me?.features.ai || awaitingApproval}
-            className="min-h-10 flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-muted disabled:opacity-60"
+            disabled={!ready || awaitingApproval}
+            className="block field-sizing-content max-h-40 min-h-10 w-full resize-none rounded-[20px] bg-fill py-2.5 pr-12 pl-3.5 text-sm leading-5 transition-colors placeholder:text-muted hover:bg-fill-strong focus:bg-fill disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-fill max-md:text-base"
           />
           {busy ? (
-            <Button size="sm" onClick={() => stop()} aria-label="Stop">
-              <Square className="size-3.5" />
-            </Button>
+            <button
+              type="button"
+              onClick={() => stop()}
+              aria-label="Stop"
+              title="Stop"
+              className={`${SEND_CLASS} bg-fill-strong text-text`}
+            >
+              <Square className="size-3 fill-current" aria-hidden />
+            </button>
           ) : (
-            <Button size="sm" variant="primary" type="submit" disabled={!input.trim() || awaitingApproval} aria-label="Send">
-              <SendHorizontal className="size-3.5" />
-            </Button>
+            <button
+              type="submit"
+              disabled={!input.trim() || awaitingApproval}
+              aria-label="Send"
+              title="Send"
+              className={`${SEND_CLASS} bg-accent-fill text-accent-fg hover:brightness-110 disabled:hover:brightness-100`}
+            >
+              <ArrowUp className="size-4" strokeWidth={2.5} aria-hidden />
+            </button>
           )}
         </div>
       </form>
